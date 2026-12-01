@@ -98,6 +98,13 @@ export interface Feedback {
   score: number;
   autoNotes?: string;
   instructorNotes?: string;
+  michaelEvaluation?: {
+    score: number;
+    comment: string;
+    confidence: number;
+    queryCorrectness: number;
+    outputCorrectness: number;
+  };
   rubricBreakdown: FeedbackEntry[];
 }
 

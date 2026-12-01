@@ -572,6 +572,28 @@ export class SubmissionsService {
     };
   }
 
+  async saveMichaelGradeIfSubmitted(
+    submission: Submission,
+    answers: Submission["answers"],
+    overallScore: number,
+  ): Promise<boolean> {
+    if (submission.status !== "submitted") return false;
+    const now = new Date().toISOString();
+    const saved = await this.db.collection<SubmissionModel>(COLLECTIONS.SUBMISSIONS).updateOne(
+      {
+        ...buildSubmissionIdQuery(submission.id),
+        homeworkSetId: submission.homeworkSetId,
+        studentId: submission.studentId,
+        status: "submitted",
+        answers: submission.answers,
+        ...(submission.attemptNumber != null ? { attemptNumber: submission.attemptNumber } : {}),
+        ...(submission.updatedAt ? { updatedAt: submission.updatedAt } : {}),
+      },
+      { $set: { answers, overallScore, status: "graded", gradedAt: now, updatedAt: now } },
+    );
+    return saved.modifiedCount === 1;
+  }
+
   /**
    * Grade a submission
    */
@@ -2054,4 +2076,13 @@ export async function executeSqlForSubmission(payload: SqlExecutionRequest): Pro
 export async function getSubmissionProgress(submissionId: string): Promise<QuestionProgress[] | null> {
   const service = await getSubmissionsService();
   return service.getSubmissionProgress(submissionId);
+}
+
+export async function saveMichaelGradeIfSubmitted(
+  submission: Submission,
+  answers: Submission["answers"],
+  overallScore: number,
+): Promise<boolean> {
+  const service = await getSubmissionsService();
+  return service.saveMichaelGradeIfSubmitted(submission, answers, overallScore);
 }

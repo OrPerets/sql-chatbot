@@ -46,34 +46,6 @@ interface GradeDraftEntry {
   aiSuggested?: boolean;  // Track if this was AI-suggested
 }
 
-// AI Grading types
-interface AIGradingResult {
-  questionId: string;
-  score: number;
-  comment: string;
-  confidence: number;
-  breakdown: {
-    queryCorrectness: number;
-    outputCorrectness: number;
-  };
-}
-
-interface BulkGradingResult {
-  submissionId: string;
-  studentId: string;
-  results: AIGradingResult[];
-  totalScore: number;
-  gradedAt: string;
-}
-
-interface AIEvaluateResponse {
-  success: boolean;
-  results: BulkGradingResult[];
-  totalSubmissions: number;
-  totalQuestionsGraded: number;
-  errors?: string[];
-}
-
 // Test AI types
 interface TestAIResult {
   submissionId: string;
@@ -82,6 +54,8 @@ interface TestAIResult {
   studentIdNumber?: string;
   studentEmail?: string;
   sql: string;
+  questionPrompt: string;
+  questionInstructions: string;
   result: {
     score: number;
     comment: string;
@@ -341,7 +315,6 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
   const [savingComment, setSavingComment] = useState<string | null>(null); // questionId when saving
 
   // AI Grading state
-  const [isAIGrading, setIsAIGrading] = useState(false);
   const [aiGradingProgress, setAIGradingProgress] = useState<{ current: number; total: number } | null>(null);
   const [showAIGradingDialog, setShowAIGradingDialog] = useState(false);
   const [aiGradingInstructions, setAIGradingInstructions] = useState("");
@@ -645,6 +618,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
             {
               ...sqlAnswer,
               feedback: {
+                ...sqlAnswer.feedback,
                 questionId,
                 score,
                 autoNotes: sqlAnswer.feedback?.autoNotes ?? "",
@@ -686,6 +660,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
             const updatedAnswer: SqlAnswer = {
               ...answer,
               feedback: {
+                ...answer.feedback,
                 questionId: activeQuestionId,
                 score,
                 autoNotes: answer.feedback?.autoNotes ?? "",
@@ -867,6 +842,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
         instructorNotes: sqlAnswer.feedback?.instructorNotes ?? "",
       };
     });
+    lastSavedDraftRef.current = JSON.stringify(draft);
     setGradeDraft(draft);
     } else if (viewMode === "question" && activeQuestionId) {
       const allSubmissions = allSubmissionsQuery.data ?? [];
@@ -888,10 +864,11 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
         }
       });
       
-      setQuestionGradeDraft((prev) => ({
-        ...prev,
-        [activeQuestionId]: draft,
-      }));
+      setQuestionGradeDraft((prev) => {
+        const loaded = { ...prev, [activeQuestionId]: draft };
+        lastSavedDraftRef.current = JSON.stringify(loaded);
+        return loaded;
+      });
     }
   }, [viewMode, submissionQuery.data, allSubmissionsQuery.data, activeQuestionId, questionsById]);
 
@@ -930,198 +907,55 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
     },
   });
 
-  // AI Grading mutation
+  const submittedCount = summaries.filter(summary => summary.status === "submitted").length;
+  const canPreviewGrades = summaries.some(summary => summary.status === "submitted" || summary.status === "graded");
   const aiGradingMutation = useMutation({
     mutationFn: async (additionalInstructions?: string) => {
-      console.log(`[AI Grading] 🚀 mutationFn called with instructions:`, additionalInstructions || "none");
-      setIsAIGrading(true);
-      setAIGradingProgress({ current: 0, total: 0 });
-      
-      try {
-        // Create an AbortController for timeout handling
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => {
-          console.error(`[AI Grading] ⏱️ Request timeout after 10 minutes`);
-          controller.abort();
-        }, 10 * 60 * 1000); // 10 minute timeout
-        
-        console.log(`[AI Grading] Starting fetch request to /api/grading/ai-evaluate...`);
-        // Add timestamp to URL to bypass service worker cache
-        // Use cache: 'no-store' and mode: 'no-cors' workaround
-        const timestamp = Date.now();
-        const url = `/api/grading/ai-evaluate?t=${timestamp}`;
-        
-        const response = await fetch(url, {
-          method: "POST",
-          headers: { 
-            "Content-Type": "application/json",
-            "Cache-Control": "no-cache, no-store, must-revalidate",
-            "Pragma": "no-cache",
-            "Expires": "0"
-          },
-          body: JSON.stringify({ 
-            homeworkSetId: setId,
-            additionalGradingInstructions: additionalInstructions || undefined
-          }),
-          signal: controller.signal,
-          cache: 'no-store', // Bypass service worker cache
-          credentials: 'same-origin', // Include cookies/auth
-        });
-        
-        clearTimeout(timeoutId);
-        console.log(`[AI Grading] Fetch completed, status: ${response.status}, ok: ${response.ok}, headers:`, {
-          contentType: response.headers.get("content-type"),
-          contentLength: response.headers.get("content-length"),
-        });
-        
-        if (!response.ok) {
-          let errorData;
-          try {
-            errorData = await response.json();
-          } catch (parseError) {
-            const text = await response.text().catch(() => "");
-            errorData = { error: `HTTP ${response.status}: ${response.statusText}`, details: text.substring(0, 200) };
-          }
-          console.error(`[AI Grading] ❌ Fetch failed with status ${response.status}:`, errorData);
-          throw new Error(errorData.error || errorData.details || `HTTP ${response.status}: ${response.statusText}`);
-        }
-        
-        console.log(`[AI Grading] Parsing response JSON...`);
-        let data: AIEvaluateResponse;
-        try {
-          const responseText = await response.text();
-          console.log(`[AI Grading] Response text length: ${responseText.length} characters`);
-          if (!responseText || responseText.trim().length === 0) {
-            throw new Error("Empty response from server");
-          }
-          data = JSON.parse(responseText) as AIEvaluateResponse;
-        } catch (parseError) {
-          console.error(`[AI Grading] ❌ Failed to parse response JSON:`, parseError);
-          throw new Error(`Failed to parse server response: ${parseError instanceof Error ? parseError.message : "Unknown parsing error"}`);
-        }
-        
-        console.log(`[AI Grading] ✅ Response parsed successfully:`, {
-          success: data.success,
-          resultsCount: data.results?.length || 0,
-          totalSubmissions: data.totalSubmissions,
-          totalQuestionsGraded: data.totalQuestionsGraded,
-          hasErrors: !!data.errors && data.errors.length > 0,
-        });
-        
-        // Validate response structure
-        if (!data || typeof data.success !== 'boolean') {
-          console.error(`[AI Grading] ❌ Invalid response structure:`, data);
-          throw new Error("Invalid response format from server");
-        }
-        
-        console.log(`[AI Grading] ✅ mutationFn returning data, will trigger onSuccess`);
-        return data;
-      } catch (error: any) {
-        console.error(`[AI Grading] ❌ Error in mutationFn:`, error);
-        console.error(`[AI Grading] Error type:`, error?.constructor?.name);
-        console.error(`[AI Grading] Error name:`, error?.name);
-        console.error(`[AI Grading] Error message:`, error?.message);
-        console.error(`[AI Grading] Error stack:`, error?.stack);
-        
-        if (error.name === 'AbortError') {
-          console.error(`[AI Grading] Request aborted due to timeout`);
-          throw new Error("הבקשה ארכה זמן רב מדי. נסה שוב או בדוק פחות הגשות בבת אחת.");
-        }
-        
-        // Re-throw with proper error message
-        if (error instanceof Error) {
-          throw error;
-        }
-        throw new Error(`שגיאה בהערכת AI: ${error?.message || "Unknown error"}`);
-      }
-    },
-    onSuccess: async (data) => {
-      // Critical: This log MUST appear if onSuccess is called
-      // Using multiple console methods to ensure visibility
-      console.log(`[AI Grading] ✅✅✅ onSuccess CALLED - THIS SHOULD APPEAR IN CONSOLE ✅✅✅`);
-      console.warn(`[AI Grading] ⚠️ WARNING: onSuccess was called (this is good!)`);
-      console.info(`[AI Grading] ℹ️ INFO: onSuccess handler executing`);
-      console.error(`[AI Grading] This is an ERROR-level log to test visibility (onSuccess was called)`);
-      
-      console.log(`[AI Grading] ✅ onSuccess called with data:`, {
-        success: data.success,
-        resultsCount: data.results?.length || 0,
-        totalSubmissions: data.totalSubmissions,
-        totalQuestionsGraded: data.totalQuestionsGraded,
-        fullData: data
-      });
-      
-      if (!data.success || !data.results || data.results.length === 0) {
-        console.warn(`[AI Grading] Early exit: success=${data.success}, results.length=${data.results?.length || 0}`);
-        setStatusMessage("אין הגשות לבדיקה או שכולן כבר נבדקו");
-        setIsAIGrading(false);
-        setAIGradingProgress(null);
-        return;
-      }
+      const current = await listSubmissionSummaries(setId);
+      const submitted = current.filter(summary => summary.status === "submitted");
+      let saved = 0;
+      let answers = 0;
+      setAIGradingProgress({ current: 0, total: submitted.length });
 
-      // Note: Results are already saved to database by the server (one by one as they're graded)
-      // We just need to refresh the UI to show the updated data
       try {
-        console.log(`[AI Grading] Results already saved by server. Refreshing UI for ${data.results.length} submissions...`);
-        
-        // Invalidate and refetch all submission queries to get fresh data from DB
-        queryClient.invalidateQueries({ queryKey: ["submissions", setId, "summaries"] });
-        queryClient.invalidateQueries({ queryKey: ["submissions", setId, "all"] });
-        queryClient.invalidateQueries({ queryKey: ["submission"] });
-        
-        // Force refetch to get fresh data
-        await queryClient.refetchQueries({ queryKey: ["submissions", setId, "summaries"] });
-        await queryClient.refetchQueries({ queryKey: ["submissions", setId, "all"] });
-        
-        console.log(`[AI Grading] ✅ UI refreshed - ${data.totalSubmissions} submissions graded and saved`);
-
-        setStatusMessage(`✨ הערכת AI הושלמה ונשמרה: ${data.totalSubmissions} הגשות, ${data.totalQuestionsGraded} תשובות. ניתן לבדוק ולעדכן את הציונים בממשק.`);
+        for (const submission of submitted) {
+          const response = await fetch("/api/grading/ai-evaluate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              homeworkSetId: setId,
+              submissionIds: [submission.id],
+              additionalGradingInstructions: additionalInstructions,
+            }),
+          });
+          if (!response.ok) {
+            const detail = await response.json().catch(() => ({}));
+            throw new Error(detail.error || `HTTP ${response.status}`);
+          }
+          const data = await response.json();
+          if (!data.success || data.totalSubmissions !== 1) throw new Error("לא התקבל אישור שמירה.");
+          saved++;
+          answers += data.totalQuestionsGraded;
+          setAIGradingProgress({ current: saved, total: submitted.length });
+        }
       } catch (error) {
-        console.error(`[AI Grading] ❌ Error in onSuccess handler:`, error);
-        console.error(`[AI Grading] Error stack:`, error instanceof Error ? error.stack : "No stack trace");
-        setStatusMessage(`שגיאה בשמירת ציוני AI: ${error instanceof Error ? error.message : "Unknown error"}`);
-        // Still reset loading state even on error
-        setIsAIGrading(false);
-        setAIGradingProgress(null);
+        const detail = error instanceof Error ? error.message : "שגיאה בהערכת AI";
+        throw new Error(`הבדיקה נעצרה. התקבל אישור שמירה ל־${saved} מתוך ${submitted.length} הגשות. ${detail}`);
       }
+      return { saved, answers };
     },
-    onError: (error: Error) => {
-      // Critical: This log MUST appear if onError is called
-      // Using multiple console methods to ensure visibility
-      console.error(`[AI Grading] ❌❌❌ onError CALLED - THIS SHOULD APPEAR IN CONSOLE ❌❌❌`);
-      console.warn(`[AI Grading] ⚠️ WARNING: onError was called`);
-      console.log(`[AI Grading] ❌ onError called:`, error);
-      console.error(`[AI Grading] Error details:`, {
-        name: error.name,
-        message: error.message,
-        stack: error.stack,
-      });
-      setStatusMessage(`שגיאה בהערכת AI: ${error.message}`);
-      setIsAIGrading(false);
-      setAIGradingProgress(null);
+    onSuccess: ({ saved, answers }) => {
+      setStatusMessage(`נשמרו ציונים עבור ${saved} הגשות ו־${answers} תשובות.`);
     },
-    onSettled: (data, error) => {
-      console.log(`[AI Grading] 🔄 onSettled called:`, {
-        hasData: !!data,
-        hasError: !!error,
-        dataSuccess: data?.success,
-        errorMessage: error?.message,
-      });
-      setIsAIGrading(false);
+    onError: (error: Error) => setStatusMessage(error.message),
+    onSettled: async () => {
       setAIGradingProgress(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["submissions", setId] }),
+        queryClient.invalidateQueries({ queryKey: ["submission"] }),
+      ]);
     },
   });
-  
-  // Debug: Verify mutation is available
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      console.log(`[AI Grading] 🔧 Component mounted, mutation available:`, {
-        hasMutate: typeof aiGradingMutation.mutate === 'function',
-        hasMutateAsync: typeof aiGradingMutation.mutateAsync === 'function',
-        isPending: aiGradingMutation.isPending,
-      });
-    }
-  }, [aiGradingMutation.isPending, aiGradingMutation.mutate, aiGradingMutation.mutateAsync]);
 
   // Test AI mutation
   const testAIMutation = useMutation({
@@ -1134,7 +968,8 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ 
           homeworkSetId: setId,
-          questionId
+          questionId,
+          additionalGradingInstructions: aiGradingInstructions.trim() || undefined,
         }),
       });
       
@@ -1286,6 +1121,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
             {
               ...sqlAnswer,
               feedback: {
+                ...sqlAnswer.feedback,
                 questionId: answerQuestionId,
                 score,
                 autoNotes: sqlAnswer.feedback?.autoNotes ?? "",
@@ -1333,6 +1169,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
     const updatedAnswer: SqlAnswer = {
       ...answer,
       feedback: {
+        ...answer.feedback,
         questionId,
         score,
         autoNotes: answer.feedback?.autoNotes ?? "",
@@ -1399,6 +1236,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
       const updatedAnswer: SqlAnswer = {
         ...answer,
         feedback: {
+          ...answer.feedback,
           questionId: activeQuestionId,
           score,
           autoNotes: answer.feedback?.autoNotes ?? "",
@@ -1629,13 +1467,13 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
               console.log(`[AI Grading] 🎯 AI Grade button clicked - Opening dialog`);
               setShowAIGradingDialog(true);
             }}
-            disabled={isAIGrading || summaries.length === 0}
+            disabled={aiGradingMutation.isPending || submittedCount === 0}
             title="בדיקה אוטומטית באמצעות AI"
           >
-            {isAIGrading ? (
+            {aiGradingMutation.isPending ? (
               <>
                 <span className={styles.aiSpinner} />
-                מעריך...
+                {aiGradingProgress ? `נשמרו ${aiGradingProgress.current} מתוך ${aiGradingProgress.total}` : "מכין לבדיקה..."}
               </>
             ) : (
               <>✨ בדיקת AI</>
@@ -1645,7 +1483,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
             type="button"
             className={styles.testAIButton}
             onClick={() => setShowTestAIDialog(true)}
-            disabled={isTestingAI || summaries.length === 0 || (questionsQuery.data ?? []).length === 0}
+            disabled={isTestingAI || aiGradingMutation.isPending || !canPreviewGrades || (questionsQuery.data ?? []).length === 0}
             title="בדיקת AI - לא נשמר במסד הנתונים"
           >
             {isTestingAI ? (
@@ -2489,7 +2327,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
             </div>
             <div className={styles.aiGradingDialogContent}>
               <p className={styles.aiGradingDialogDescription}>
-                בדיקת AI תבדוק את כל השאלות והסטודנטים ותשמור את הציונים במסד הנתונים. לאחר מכן תוכל לבדוק, לעדכן ולאשר את הציונים בממשק.
+                מיכאל יבדוק {submittedCount} הגשות שהוגשו וממתינות לציון. לאחר בדיקת כל התשובות בהגשה, הציון שלה יישמר מיד. השאירו את הדף פתוח עד לסיום.
                 <br /><br />
                 הוסף הנחיות נוספות להערכת AI (אופציונלי). ההנחיות יופיעו בכל השאלות ונוסף להנחיות הקיימות של כל שאלה.
               </p>
@@ -2511,7 +2349,6 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
                 className={styles.aiGradingDialogCancel}
                 onClick={() => {
                   setShowAIGradingDialog(false);
-                  setAIGradingInstructions("");
                 }}
               >
                 ביטול
@@ -2519,37 +2356,9 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
               <button
                 type="button"
                 className={styles.aiGradingDialogStart}
-                onClick={async () => {
-                  // Test console.log first
-                  console.log(`[AI Grading] 🎯 Button clicked - Starting AI grading`);
-                  console.log(`[AI Grading] Instructions:`, aiGradingInstructions.trim() || "none");
-                  console.log(`[AI Grading] Homework Set ID:`, setId);
-                  
+                onClick={() => {
                   setShowAIGradingDialog(false);
-                  
-                  // Use mutateAsync for explicit error handling
-                  try {
-                    console.log(`[AI Grading] Calling mutateAsync...`);
-                    const result = await aiGradingMutation.mutateAsync(aiGradingInstructions.trim() || undefined);
-                    console.log(`[AI Grading] ✅ mutateAsync completed with result:`, {
-                      success: result.success,
-                      resultsCount: result.results?.length || 0,
-                    });
-                    
-                    // Manually trigger the save logic since onSuccess might not fire
-                    console.log(`[AI Grading] Manually triggering save process...`);
-                    // The onSuccess handler should still fire, but we'll also handle it here
-                  } catch (error) {
-                    console.error(`[AI Grading] ❌ Error in mutateAsync:`, error);
-                    console.error(`[AI Grading] Error details:`, {
-                      name: error instanceof Error ? error.name : 'Unknown',
-                      message: error instanceof Error ? error.message : String(error),
-                      stack: error instanceof Error ? error.stack : 'No stack',
-                    });
-                    setStatusMessage(`שגיאה בהערכת AI: ${error instanceof Error ? error.message : "Unknown error"}`);
-                    setIsAIGrading(false);
-                    setAIGradingProgress(null);
-                  }
+                  aiGradingMutation.mutate(aiGradingInstructions.trim() || undefined);
                 }}
               >
                 התחל בדיקת AI
@@ -2581,8 +2390,18 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
               {!testAIResults ? (
                 <>
                   <p className={styles.testAIDialogDescription}>
-                    בחר שאלה כדי לבדוק את ביצועי ה-AI על כל התשובות של הסטודנטים. התוצאות לא יישמרו במסד הנתונים.
+                    בחרו שאלה לתצוגה מקדימה של עד שלוש תשובות. תחילה ייבחרו תשובות מהגשות הממתינות לציון, ובמידת הצורך גם מהגשות שכבר נבדקו. הניקוד והמשוב יוצגו כאן בלבד.
                   </p>
+                  <label className={styles.aiGradingDialogLabel}>
+                    הנחיות נוספות להערכה (אופציונלי)
+                    <textarea
+                      className={styles.aiGradingDialogTextarea}
+                      value={aiGradingInstructions}
+                      onChange={(event) => setAIGradingInstructions(event.target.value)}
+                      rows={3}
+                      dir="rtl"
+                    />
+                  </label>
                   {isTestingAI && (
                     <div className={styles.testAILoading}>
                       <span className={styles.aiSpinner} />
@@ -2627,7 +2446,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
                         סה&quot;כ {testAIResults.results.length} תשובות נבדקו
                       </div>
                       <div className={styles.testAIResultsList}>
-                        {testAIResults.results.map((result, index) => (
+                        {testAIResults.results.map((result) => (
                           <div key={result.submissionId} className={styles.testAIResultItem}>
                             <div className={styles.testAIResultHeader}>
                               <div className={styles.testAIResultStudent}>
@@ -2642,6 +2461,10 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
                               <div className={styles.testAIResultScore}>
                                 {result.result.score} / {questionsQuery.data?.find(q => q.id === testAIResults.questionId)?.points ?? 0}
                               </div>
+                            </div>
+                            <div dir="auto" style={{ whiteSpace: "pre-wrap" }}>
+                              <strong>{result.questionPrompt}</strong>
+                              <p>{result.questionInstructions}</p>
                             </div>
                             <div className={styles.testAIResultSQL}>
                               <strong>SQL:</strong>

@@ -96,6 +96,7 @@ async function getRenderedQuestionsFromContext(
   context: StudentQuestionsContext,
   setId: string,
   studentId: string,
+  createMissingInstances = true,
 ): Promise<Question[]> {
   const { generator, homeworkSet, regularQuestions } = context;
 
@@ -110,7 +111,7 @@ async function getRenderedQuestionsFromContext(
 
   const isParametric = homeworkSet.questionOrder && homeworkSet.questionOrder.length > 0;
 
-  if (isParametric) {
+  if (isParametric && createMissingInstances) {
     const templateService = await getTemplateService();
     const errors: string[] = [];
 
@@ -136,9 +137,13 @@ async function getRenderedQuestionsFromContext(
     : questions;
 }
 
-export async function getRenderedQuestionsForStudent(setId: string, studentId: string): Promise<Question[]> {
+export async function getRenderedQuestionsForStudent(
+  setId: string,
+  studentId: string,
+  options: { createMissingInstances?: boolean } = {},
+): Promise<Question[]> {
   const context = await getStudentQuestionsContext(setId);
-  return getRenderedQuestionsFromContext(context, setId, studentId);
+  return getRenderedQuestionsFromContext(context, setId, studentId, options.createMissingInstances);
 }
 
 export async function getRenderedQuestionsForStudents(
