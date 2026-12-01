@@ -3,6 +3,7 @@
 import { POST as applyGrade } from "@/app/api/grading/ai-evaluate/route";
 import { POST as preview } from "@/app/api/grading/test-ai/route";
 import { evaluateAnswer } from "@/lib/ai-grading";
+import { adjustedScore, calculateHomeworkOneAdjustment } from "@/lib/homework-one-adjustment";
 import { getHomeworkSetById } from "@/lib/homework";
 import { getRenderedQuestionsForStudent } from "@/lib/student-questions";
 import { getSubmissionById, getSubmissionSummaries, saveMichaelGradeIfSubmitted } from "@/lib/submissions";
@@ -168,4 +169,39 @@ it("previews graded work with each student's verbatim instructions after the coh
   expect(data.results[0]).toMatchObject({ submissionId: "graded", questionPrompt: question.prompt, questionInstructions: instructions });
   expect(getSubmissionById).not.toHaveBeenCalledWith("draft");
   expect(saveMichaelGradeIfSubmitted).not.toHaveBeenCalled();
+});
+
+it("uses the same weighted policy in preview and apply, preserving the original evaluation", async () => {
+  const setId = "6af5ba685ee3b6532e362b4e";
+  const q: Question = { ...question, id: "6af5e4385d3808b8c04daff0", points: 8, gradingPolicy: "hw1-2026-11-24-weighted" };
+  const doc = { ...submission(), homeworkSetId: setId, answers: { [q.id]: { sql: "SELECT 1" } } };
+  jest.mocked(getHomeworkSetById).mockResolvedValue({ id: setId, homeworkType: "sql" } as HomeworkSet);
+  jest.mocked(getSubmissionById).mockResolvedValue(doc);
+  jest.mocked(getSubmissionSummaries).mockResolvedValue([{ id: doc.id, status: "submitted" } as SubmissionSummary]);
+  jest.mocked(getRenderedQuestionsForStudent).mockResolvedValue([q]);
+  const adjustment = calculateHomeworkOneAdjustment(8.5, q.points);
+  const result = { ...complete, questionId: q.id, score: adjustedScore(adjustment), scoreAdjustment: adjustment,
+    comment: "חסר מיון משני.", rubricBreakdown: [{ criterionId: "c", earned: 6.5 }, { criterionId: "s", earned: 2 }] };
+  jest.mocked(evaluateAnswer).mockResolvedValue(result);
+  const previewData = await (await preview(request({ homeworkSetId: setId, questionId: q.id }))).json();
+  expect(previewData.results[0].result).toEqual(result);
+  expect(saveMichaelGradeIfSubmitted).not.toHaveBeenCalled();
+  const applied = await (await applyGrade(request({ homeworkSetId: setId, submissionIds: [doc.id] }))).json();
+  expect(applied.results[0].results[0]).toEqual(previewData.results[0].result);
+  expect(jest.mocked(evaluateAnswer).mock.calls[1][0]).toEqual(jest.mocked(evaluateAnswer).mock.calls[0][0]);
+  expect(evaluateAnswer).toHaveBeenCalledWith(expect.objectContaining({ gradingPolicy: q.gradingPolicy, maxPoints: 8 }));
+  expect(saveMichaelGradeIfSubmitted).toHaveBeenCalledWith(doc, {
+    [q.id]: { ...doc.answers[q.id], feedback: expect.objectContaining({ score: result.score, scoreAdjustment: adjustment,
+      rubricBreakdown: result.rubricBreakdown, michaelEvaluation: expect.objectContaining({ score: 8.5, comment: result.comment }) }) },
+  }, result.score);
+  jest.mocked(getRenderedQuestionsForStudent).mockResolvedValue([]);
+  const logging = jest.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    expect((await preview(request({ homeworkSetId: setId, questionId: q.id }))).status).toBe(422);
+    expect((await applyGrade(request({ homeworkSetId: setId, submissionIds: [doc.id] }))).status).toBe(500);
+    expect(evaluateAnswer).toHaveBeenCalledTimes(2);
+    expect(saveMichaelGradeIfSubmitted).toHaveBeenCalledTimes(1);
+  } finally {
+    logging.mockRestore();
+  }
 });

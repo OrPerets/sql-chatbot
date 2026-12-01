@@ -1,6 +1,7 @@
 import OpenAI from 'openai'
 import { michaelGradingComment } from './grading-feedback'
-import type { FeedbackEntry } from '@/app/homework/types'
+import { adjustedScore, calculateHomeworkOneAdjustment } from './homework-one-adjustment'
+import type { FeedbackEntry, FeedbackScoreAdjustment, Question } from '@/app/homework/types'
 
 /**
  * AI-powered grading service for SQL homework submissions
@@ -10,6 +11,7 @@ import type { FeedbackEntry } from '@/app/homework/types'
 export interface AIGradingInput {
   questionId: string
   gradingProfile?: 'sql-correctness-readability'
+  gradingPolicy?: Question['gradingPolicy']
   questionPrompt: string
   questionInstructions: string
   referenceSql: string | undefined  // starterSql field contains the reference solution
@@ -30,6 +32,7 @@ export interface AIGradingResult {
   comment: string         // Hebrew deduction explanation, empty for full credit
   confidence: number      // 0-100 confidence level
   rubricBreakdown?: FeedbackEntry[]
+  scoreAdjustment?: FeedbackScoreAdjustment
   breakdown: {
     queryCorrectness: number   // Percentage for answer structure/correctness (0-100)
     outputCorrectness: number  // Percentage for correct results (0-100)
@@ -92,6 +95,13 @@ function percentage(value: unknown, field: string): number {
  * Returns a complete suggestion or throws so a caller can keep the submission pending.
  */
 export async function evaluateAnswer(input: AIGradingInput): Promise<AIGradingResult> {
+  if (input.gradingPolicy !== 'hw1-2026-11-24-weighted') return evaluateOriginalAnswer(input)
+  const original = await evaluateOriginalAnswer({ ...input, maxPoints: 10 })
+  const scoreAdjustment = calculateHomeworkOneAdjustment(original.score, input.maxPoints)
+  return { ...original, score: adjustedScore(scoreAdjustment), scoreAdjustment }
+}
+
+async function evaluateOriginalAnswer(input: AIGradingInput): Promise<AIGradingResult> {
   const rubric = getCorrectnessStyleRubric(input)
   const points = { type: 'number', description: 'Points earned on the stated point scale.' }
   const percent = { type: 'integer', description: 'Whole percentage from 0 to 100. Use 100 for complete and 95 for ninety-five percent.' }

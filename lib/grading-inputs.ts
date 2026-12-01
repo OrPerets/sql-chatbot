@@ -22,7 +22,7 @@ export function buildGradingInput(
     rubricCriteria: question.gradingRubric ?? [],
     studentSql: getAnswerText(answer),
     studentResults: answer.resultPreview,
-  });
+  }, question);
   if (additionalInstructions?.trim()) {
     input.questionInstructions += "\n\nהנחיות המרצה להערכה\n" + additionalInstructions.trim();
   }
@@ -35,17 +35,21 @@ export function makeMichaelFeedback(
   maxPoints: number,
   overwriteNotes = false,
 ): Feedback {
-  const comment = michaelGradingComment(result.score, maxPoints, result.comment);
+  const originalScore = result.scoreAdjustment?.originalScore ?? result.score;
+  const comment = michaelGradingComment(originalScore, result.scoreAdjustment?.originalMax ?? maxPoints, result.comment);
   const keepInstructor = !overwriteNotes && previous && !isMichaelNote(previous)
     && (previous.instructorNotesSource === "instructor" || Boolean(previous.instructorNotes?.trim()));
+  const previousFeedback = { ...previous };
+  delete previousFeedback.scoreAdjustment;
   return {
-    ...previous,
+    ...previousFeedback,
     questionId: result.questionId,
     score: result.score,
     instructorNotes: keepInstructor ? previous.instructorNotes : comment,
     instructorNotesSource: keepInstructor ? "instructor" : "michael",
     rubricBreakdown: result.rubricBreakdown ?? [],
-    michaelEvaluation: { score: result.score, comment, confidence: result.confidence, ...result.breakdown },
+    ...(result.scoreAdjustment && { scoreAdjustment: result.scoreAdjustment }),
+    michaelEvaluation: { score: originalScore, comment, confidence: result.confidence, ...result.breakdown },
   };
 }
 
@@ -65,7 +69,11 @@ export function makeGradedAnswers(
   let overallScore = 0;
   for (const [questionId, answer] of Object.entries(answers)) {
     if (!hasAnswerText(answer)) {
-      if (answer.feedback) answers[questionId] = { ...answer, feedback: { ...answer.feedback, score: 0, rubricBreakdown: [] } };
+      if (answer.feedback) {
+        const feedback = { ...answer.feedback, score: 0, rubricBreakdown: [] };
+        delete feedback.scoreAdjustment;
+        answers[questionId] = { ...answer, feedback };
+      }
       continue;
     }
 
@@ -77,5 +85,5 @@ export function makeGradedAnswers(
     overallScore += result.score;
     answers[questionId] = { ...answer, feedback: makeMichaelFeedback(answer.feedback, result, maxPoints) };
   }
-  return { answers, overallScore };
+  return { answers, overallScore: Number(overallScore.toFixed(8)) };
 }

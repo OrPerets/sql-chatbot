@@ -6,6 +6,7 @@ import type { Feedback, Question, SqlAnswer } from "@/app/homework/types";
 import { getAnswerText } from "@/app/homework/utils/answers";
 import { hasPointDeduction, isFullCredit } from "@/lib/grading-feedback";
 import { editableReviewNote } from "./grade-detail-edits";
+import { GradeAwardBreakdown } from "./GradeAwardBreakdown";
 import ui from "./grade-detail.module.css";
 
 interface Props {
@@ -41,18 +42,21 @@ export default function GradeAnswerEditor({ question, title, answer, algebra, sc
   const text = getAnswerText(answer);
   const saved = answer?.feedback;
   const michael = saved?.michaelEvaluation;
-  const max = question?.points ?? 100;
+  const officialMax = question?.points ?? saved?.scoreAdjustment?.maxPoints;
+  const rubricMax = saved?.scoreAdjustment?.originalMax ?? officialMax;
+  const max = officialMax ?? 100;
   const source = notesSource ?? saved?.instructorNotesSource;
   const changed = !!answer && (score !== (saved?.score ?? 0) || notes !== (saved?.instructorNotes ?? "") || source !== saved?.instructorNotesSource);
-  const fullCredit = isFullCredit(score, question?.points);
-  const deduction = hasPointDeduction(score, question?.points);
-  const editableNote = editableReviewNote(saved, { score, instructorNotes: notes, instructorNotesSource: source }, question?.points);
-  const hasInstructorNote = Boolean(editableNote.trim() || (fullCredit && editableReviewNote(saved, { score }, question?.points).trim()));
-  const michaelComment = deduction && !isFullCredit(michael?.score, question?.points) ? michael?.comment?.trim() : "";
+  const fullCredit = isFullCredit(score, officialMax);
+  const deduction = hasPointDeduction(score, officialMax);
+  const editableNote = editableReviewNote(saved, { score, instructorNotes: notes, instructorNotesSource: source }, officialMax);
+  const hasInstructorNote = Boolean(editableNote.trim() || (fullCredit && editableReviewNote(saved, { score }, officialMax).trim()));
+  const michaelComment = deduction && !isFullCredit(michael?.score, rubricMax) ? michael?.comment?.trim() : "";
   const executionNote = fullCredit ? undefined : saved?.autoNotes;
   const preview = answer?.resultPreview;
-  const rubric = saved?.rubricBreakdown ?? [];
   const hasModelScore = typeof michael?.score === "number";
+  const modelScoreText = hasModelScore
+    ? formatNumber(michael.score) + (rubricMax == null ? "" : ` / ${formatNumber(rubricMax)}`) : "";
   const instructions = question?.instructions;
   const pendingVariant = Boolean(instructions && /\{\{\s*\w+\s*\}\}/.test(instructions));
   const noteField = (
@@ -97,20 +101,12 @@ export default function GradeAnswerEditor({ question, title, answer, algebra, sc
       {answer && <>
         {michael && (michaelComment ? <details className={ui.disclosure}>
           <summary>{he ? "ההצעה המקורית של מיכאל" : "Michael’s original suggestion"}
-            {hasModelScore && <small dir="ltr">{formatNumber(michael.score)} / {formatNumber(max)}</small>}</summary>
+            {hasModelScore && <small dir="ltr">{modelScoreText}</small>}</summary>
           <div className={ui.disclosureBody}><p dir="auto">{michaelComment}</p></div>
         </details> : hasModelScore && <div className={ui.modelScore}>
-          {he ? "הציון המקורי של מיכאל" : "Michael’s original score"} <bdi>{formatNumber(michael.score)}{question && ` / ${formatNumber(question.points)}`}</bdi>
+          {he ? "הציון המקורי של מיכאל" : "Michael’s original score"} <bdi dir="ltr">{modelScoreText}</bdi>
         </div>)}
-        {rubric.length > 0 && <details className={ui.disclosure}>
-          <summary>{he ? "ניקוד שמור לפי המחוון" : "Saved rubric awards"}</summary>
-          <div className={ui.disclosureBody}><dl className={ui.rubric}>{rubric.map(entry => {
-            const criteria = question?.gradingRubric ?? [];
-            const criterion = criteria.find(c => c.id === entry.criterionId);
-            const weightSum = criteria.reduce((sum,c) => sum + c.weight, 0);
-            return <div key={entry.criterionId}><dt>{criterion?.description || criterion?.label || entry.criterionId}</dt><dd dir="ltr">{formatNumber(entry.earned)}{criterion && weightSum > 0 ? ` / ${formatNumber(max * criterion.weight / weightSum)}` : ""}</dd></div>;
-          })}</dl></div>
-        </details>}
+        <GradeAwardBreakdown question={question} awards={saved?.rubricBreakdown} adjustment={saved?.scoreAdjustment} currentScore={score} />
         {readOnly ? <p className={ui.draftNote}>{he ? "ההגשה עדיין בטיוטה. ניתן לעיין בתשובה." : "This submission is still a draft. Its answer is available for review."}</p> : <>
         <div className={ui.formHeader}><h4>{fullCredit && !hasInstructorNote ? (he ? "ציון" : "Grade") : (he ? "ציון ומשוב" : "Grade and feedback")}</h4>
           {suggested && <span>{he ? "הצעת מיכאל" : "Michael’s suggestion"}</span>}

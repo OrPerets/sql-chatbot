@@ -30,18 +30,43 @@ it("exports comments only for deductions in both Excel comment fields and the st
   for (const index of [0, 3, 4, 5]) expect(row.at(-1)).not.toContain(notes[index]);
 });
 
-it("keeps all awarded scores in the graded PDF and includes only comments for deducted points", async () => {
+async function pdfHtml(submission: Submission, questions: Question[]): Promise<string> {
   const setContent = jest.fn();
   jest.mocked(launch).mockResolvedValue({
     newPage: async () => ({ setContent, pdf: async () => Buffer.from("PDF") }),
     close: async () => undefined,
   } as unknown as Awaited<ReturnType<typeof launch>>);
   await generateSubmissionPdfWithFeedback({ homework: { title: "Homework" } as HomeworkSet, submission, questions });
-  const html: string = setContent.mock.calls[0][0];
+  return setContent.mock.calls[0][0];
+}
+
+it("keeps all awarded scores in the graded PDF and includes only comments for deducted points", async () => {
+  const html = await pdfHtml(submission, questions);
   expect(html).toContain("10/10");
   expect(html).toContain("7.5/10");
   expect(html).toContain("0/10");
   expect(html).toContain(notes[1]);
   expect(html).toContain(notes[2]);
   for (const index of [0, 3, 4, 5]) expect(html).not.toContain(notes[index]);
+});
+
+it("exports the weighting and instructor override once per answer with the exact decimal total", async () => {
+  const qs = [ { ...questions[0], points: 8 }, { ...questions[1], points: 12 } ];
+  const scoreAdjustment = { policy: "hw1-2026-11-24-weighted", originalScore: 8.5, originalMax: 10,
+    weightedScore: 6.8, maxPoints: 8, deduction: 1.5 } as const;
+  const record = { ...submission, overallScore: undefined, answers: {
+    q0: { sql: "SELECT 1", feedback: { questionId: "q0", score: 5.6, rubricBreakdown: [], scoreAdjustment, instructorNotes: "Missing a condition" } },
+    q1: { sql: "SELECT 2", feedback: { questionId: "q1", score: 2.3, rubricBreakdown: [] } },
+  }};
+  const workbook = buildHomeworkGradesWorkbook({ homeworkTitle: "Homework", questions: qs, submissions: [record] });
+  const [, row] = XLSX.utils.sheet_to_json<(number | string)[]>(workbook.Sheets[workbook.SheetNames[0]], { header: 1 });
+  expect(row.at(-2)).toBe(7.9);
+  const html = await pdfHtml(record, qs);
+  expect(html).toContain("7.9/20");
+  for (const report of [row[4], row.at(-1), html]) {
+    expect(String(report).match(/Missing a condition/g)).toHaveLength(1);
+    expect(String(report).match(/1\.5 נק׳/g)).toHaveLength(1);
+    expect(report).toContain("5.3 מתוך 8");
+    expect(report).toContain("5.6 מתוך 8");
+  }
 });

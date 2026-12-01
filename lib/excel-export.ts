@@ -76,7 +76,7 @@ export function buildHomeworkGradesWorkbook({
         ? submission.overallScore
         : questions.reduce((sum, question) => sum + (submission.answers?.[question.id]?.feedback?.score ?? 0), 0);
 
-    row.push(totalScore);
+    row.push(Number(totalScore.toFixed(8)));
     row.push(reportLines.join("\n///\n"));
     return row;
   });

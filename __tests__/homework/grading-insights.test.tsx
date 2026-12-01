@@ -113,3 +113,27 @@ it("shows only deductions in a preview using the selected question's own fractio
   expect(screen.getByText("Missing a filter")).toBeVisible();
   expect(screen.getByText("2.5 / 2.5")).toBeVisible();
 });
+
+it("previews the adjusted award and the original rubric breakdown for a weighted question", () => {
+  const question = { ...q, points: 12, gradingRubric: [
+    { id: "sql", description: "SQL correctness", weight: 80 },
+    { id: "style", label: "Readability", weight: 20 },
+  ] } as Question;
+  const results = { success: true, questionId: q.id, questionPrompt: q.prompt, results: [{
+    submissionId: "s", studentId: "A", sql: "SELECT 1", questionPrompt: q.prompt, questionInstructions: "Use the assigned year",
+    result: { score: 9.3, comment: "Missing one filter", confidence: 95, breakdown: { queryCorrectness: 90, outputCorrectness: 90 },
+      scoreAdjustment: { policy: "hw1-2026-11-24-weighted", originalScore: 9, originalMax: 10, weightedScore: 10.8, maxPoints: 12, deduction: 1.5 } as const,
+      rubricBreakdown: [{criterionId: "sql", earned: 7}, {criterionId: "style", earned: 2}] },
+  }] };
+  render(<MichaelPreviewDialog questions={[question]} selectedId={q.id} instructions="" busy={false} results={results}
+    onInstructions={jest.fn()} onSelect={jest.fn()} onRun={jest.fn()} onBack={jest.fn()} onClose={jest.fn()} />);
+  expect(within(screen.getByRole("article")).getByText("A").closest("header")).toHaveTextContent("9.3 / 12");
+  expect(screen.getByText("Partial-credit deduction")).toBeVisible();
+  expect(screen.getByText("Partial-credit deduction").nextElementSibling).toHaveTextContent("−1.5");
+  expect(screen.getByText("Original rubric score").nextElementSibling).toHaveTextContent("9 / 10");
+  expect(screen.getByText("SQL correctness").nextElementSibling).toHaveTextContent("7 / 8");
+  expect(screen.getByText("Readability").nextElementSibling).toHaveTextContent("2 / 2");
+  expect(screen.getByText("Weighted score before deduction").nextElementSibling).toHaveTextContent("10.8 / 12");
+  expect(screen.getAllByText("Missing one filter")).toHaveLength(1);
+  expect(screen.queryByText("Award after instructor edit")).not.toBeInTheDocument();
+});

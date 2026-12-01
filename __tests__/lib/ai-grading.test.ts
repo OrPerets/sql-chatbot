@@ -3,6 +3,8 @@
  */
 
 import { evaluateAnswer, evaluateSubmission, type AIGradingInput } from "@/lib/ai-grading";
+import { buildGradingInput, makeGradedAnswers } from "@/lib/grading-inputs";
+import type { Question, Submission } from "@/app/homework/types";
 
 jest.mock("openai", () => ({
   __esModule: true,
@@ -138,4 +140,51 @@ it("uses the actual maximum to suppress generated comments on full-credit algebr
   mockCreate.mockResolvedValueOnce(respond({ ...fullCredit, score: 4 }));
   await expect(evaluateAnswer({ ...input, maxPoints: 4, gradingProfile: undefined, answerType: "relational_algebra" }))
     .resolves.toMatchObject({ score: 4, comment: "" });
+});
+
+const novemberSet = "6af5ba685ee3b6532e362b4e";
+const weightedQuestion: Question = {
+  id: "6af5e4385d3808b8c04daff0", prompt: "שאלה 8", instructions: "Tokyo",
+  points: 8, gradingPolicy: "hw1-2026-11-24-weighted", maxAttempts: 3,
+  expectedResultSchema: [], gradingRubric: input.rubricCriteria,
+};
+
+it.each([
+  { max: 8, correctness: 6.5, style: 2, final: 5.3 },
+  { max: 10, correctness: 6.5, style: 2, final: 7 },
+  { max: 12, correctness: 6.5, style: 2, final: 8.7 },
+  { max: 12, correctness: 8, style: 2, final: 12 },
+  { max: 8, correctness: 0, style: 0, final: 0 },
+])("grades the original 8+2 rubric, then applies the explicit HW1 policy once: %j", async ({max, correctness, style, final}) => {
+  const question = { ...weightedQuestion, points: max };
+  const studentAnswer = { sql: "SELECT First_name FROM Employees" };
+  const raw = correctness + style;
+  const comment = raw === 10 ? "" : "חסר סינון לעיר טוקיו.";
+  mockCreate.mockResolvedValueOnce(respond({ ...fullCredit, correctnessPoints: correctness, stylePoints: style, comment }));
+  const gradingInput = buildGradingInput(novemberSet, question, studentAnswer);
+  const result = await evaluateAnswer(gradingInput);
+  expect(mockCreate.mock.calls[0][0].messages[1].content).toContain("Maximum score: 10");
+  expect(mockCreate.mock.calls[0][0].messages[1].content).toContain("correctnessPoints out of 8");
+  expect(mockCreate.mock.calls[0][0].messages[1].content).toContain("stylePoints out of 2");
+  expect(result).toMatchObject({ score: final, comment, scoreAdjustment: {
+    policy: question.gradingPolicy, originalScore: raw, originalMax: 10, maxPoints: max,
+  } });
+  const submission = { answers: { [question.id]: studentAnswer } } as Submission;
+  const { answers, overallScore } = makeGradedAnswers(submission, [result], [gradingInput]);
+  expect(overallScore).toBe(final);
+  expect(answers[question.id].feedback).toMatchObject({
+    score: final, instructorNotes: comment, scoreAdjustment: result.scoreAdjustment,
+    michaelEvaluation: { score: raw, comment },
+    rubricBreakdown: [{ criterionId: "r-a", earned: correctness }, { criterionId: "r-b", earned: style }],
+  });
+});
+
+it("enables adjustment only for a flagged November assignment question and rejects unrendered variables", () => {
+  const answer = { sql: "SELECT 1" };
+  expect(buildGradingInput("other-set", weightedQuestion, answer).gradingPolicy).toBeUndefined();
+  expect(buildGradingInput(novemberSet, { ...weightedQuestion, gradingPolicy: undefined }, answer).gradingPolicy).toBeUndefined();
+  expect(buildGradingInput(novemberSet, { ...weightedQuestion, id: "new-question" }, answer).gradingPolicy).toBeUndefined();
+  const variant = { ...weightedQuestion, id: "student-instance", templateId: weightedQuestion.id };
+  expect(buildGradingInput(novemberSet, variant, answer)).toMatchObject({ questionId: "student-instance", gradingPolicy: weightedQuestion.gradingPolicy, maxPoints: 8 });
+  expect(() => buildGradingInput(novemberSet, { ...variant, instructions: "{{city}}" }, answer)).toThrow("rendered");
 });

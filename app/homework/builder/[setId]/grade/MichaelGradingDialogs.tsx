@@ -3,8 +3,9 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { ChevronDown, X } from "lucide-react";
 import { useHomeworkLocale } from "@/app/homework/context/HomeworkLocaleProvider";
-import type { FeedbackEntry, Question } from "@/app/homework/types";
+import type { FeedbackEntry, FeedbackScoreAdjustment, Question } from "@/app/homework/types";
 import { hasPointDeduction } from "@/lib/grading-feedback";
+import { GradeAwardBreakdown } from "./GradeAwardBreakdown";
 import s from "./grade-insights.module.css";
 
 export interface MichaelPreviewResponse {
@@ -26,6 +27,7 @@ export interface MichaelPreviewResponse {
       confidence: number;
       breakdown: { queryCorrectness: number; outputCorrectness: number };
       rubricBreakdown?: FeedbackEntry[];
+      scoreAdjustment?: FeedbackScoreAdjustment;
     };
   }>;
   errors?: string[];
@@ -190,7 +192,7 @@ export function MichaelPreviewDialog({
   const en = direction === "ltr";
   const questionId = results?.questionId ?? selectedId;
   const question = questionId ? questions.find((q) => q.id === questionId) : questions[0];
-  const format = (n: number) => formatNumber(n, { maximumFractionDigits: 2 });
+  const format = (n: number) => formatNumber(n, { maximumFractionDigits: 6 });
   return (
     <GradingDialog
       title={en ? "Preview Michael’s grading" : "תצוגה מקדימה לבדיקה של מיכאל"}
@@ -246,7 +248,9 @@ export function MichaelPreviewDialog({
                 {en ? "No submitted answers are available for this question." : "אין תשובות שהוגשו לשאלה זו."}
               </p>
             )}
-            {results.results.map((item) => (
+            {results.results.map((item) => {
+              const max = item.result.scoreAdjustment?.maxPoints ?? question?.points;
+              return (
               <article className={s.answerCard} key={item.submissionId}>
                 <header>
                   <div>
@@ -263,12 +267,14 @@ export function MichaelPreviewDialog({
                     )}
                   </div>
                   <span className={s.scorePill}>
-                    <bdi>
-                      {format(item.result.score)}{question && ` / ${format(question.points)}`}
+                    <bdi dir="ltr">
+                      {format(item.result.score)}{max != null && ` / ${format(max)}`}
                     </bdi>
                   </span>
                 </header>
-                {hasPointDeduction(item.result.score, question?.points) && item.result.comment?.trim() && <p dir="auto">{item.result.comment}</p>}
+                {hasPointDeduction(item.result.score, max) && item.result.comment?.trim() && <p dir="auto">{item.result.comment}</p>}
+                <GradeAwardBreakdown question={question} awards={item.result.rubricBreakdown}
+                  adjustment={item.result.scoreAdjustment} currentScore={item.result.score} />
                 <details className={s.evidence}>
                   <summary>
                     {en ? "Question, answer and scoring details" : "נוסח השאלה, התשובה ופרטי הניקוד"}
@@ -279,18 +285,6 @@ export function MichaelPreviewDialog({
                   <h4>{en ? "Submitted answer" : "התשובה שהוגשה"}</h4>
                   <pre dir="ltr">{item.sql}</pre>
                   <dl className={s.activityList}>
-                    {item.result.rubricBreakdown?.map((award) => {
-                      const c = question?.gradingRubric?.find((c) => c.id === award.criterionId);
-                      const label = c?.description || c?.label || award.criterionId;
-                      return (
-                        <div key={award.criterionId}>
-                          <dt dir="auto">{label}</dt>
-                          <dd>
-                            {format(award.earned)} {en ? "pts" : "נק׳"}
-                          </dd>
-                        </div>
-                      );
-                    })}
                     <div>
                       <dt>{en ? "Query correctness" : "נכונות השאילתה"}</dt>
                       <dd>{format(item.result.breakdown.queryCorrectness)}%</dd>
@@ -306,7 +300,8 @@ export function MichaelPreviewDialog({
                   </dl>
                 </details>
               </article>
-            ))}
+              );
+            })}
             {results.errors?.length ? (
               <ul role="alert">
                 {results.errors.map((msg, i) => (

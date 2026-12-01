@@ -10,6 +10,19 @@ const attempt: Submission = {
 };
 const draft: Submission = { ...attempt, id: "draft", status: "in_progress" };
 
+it("saves a decimal total after a manual override and retains the original weighting calculation", () => {
+  const original = attempt.answers.q1.feedback!;
+  const scoreAdjustment = { policy: "hw1-2026-11-24-weighted", originalScore: 8.5, originalMax: 10,
+    weightedScore: 6.8, maxPoints: 8, deduction: 1.5 } as const;
+  const answers = { q1: { ...attempt.answers.q1, feedback: { ...original, score: 5.3, scoreAdjustment } },
+    q2: { ...attempt.answers.q2, feedback: { ...attempt.answers.q2.feedback!, score: 2.3 } } };
+  const record = { ...attempt, answers };
+  const edits = editAnswers({}, [record], "q1", { score: 5.6 }, 8);
+  const saved = prepareGradeRequest(record, edits[record.id])!.updates;
+  expect(saved.overallScore).toBe(7.9);
+  expect(saved.answers.q1.feedback?.scoreAdjustment).toBe(scoreAdjustment);
+});
+
 it("builds bulk payloads for only the changed submissions and skips students still drafting", () => {
   const edits = editAnswers({}, [attempt, draft], "q1", { score: 8.25 }, 10);
   expect(Object.keys(edits)).toEqual([attempt.id]);

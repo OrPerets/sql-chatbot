@@ -257,7 +257,8 @@ function generateHtmlWithFeedback(options: PdfOptions): string {
     totalScore += score;
     totalMaxPoints += maxPoints;
   });
-  const totalGradeText = totalMaxPoints > 0 ? `${totalScore}/${totalMaxPoints}` : `${totalScore}`;
+  const totalPointsText = String(Number(totalScore.toFixed(8)));
+  const totalGradeText = totalMaxPoints > 0 ? `${totalPointsText}/${Number(totalMaxPoints.toFixed(8))}` : totalPointsText;
 
   const tableRows = questions
     .map((question) => {

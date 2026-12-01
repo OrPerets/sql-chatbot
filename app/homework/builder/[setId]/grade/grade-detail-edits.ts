@@ -1,5 +1,5 @@
 import type { Feedback, Submission } from "@/app/homework/types";
-import { deductionComment, isFullCredit, isMichaelNote } from "@/lib/grading-feedback";
+import { rawDeductionComment, isFullCredit, isMichaelNote } from "@/lib/grading-feedback";
 
 export interface AnswerEdit { score: number; instructorNotes: string; instructorNotesSource?: Feedback["instructorNotesSource"]; aiSuggested?: boolean }
 export type SubmissionEdits = Record<string, AnswerEdit>;
@@ -14,7 +14,7 @@ export function editableReviewNote(saved: Feedback | undefined, edit: Partial<An
   const instructorNotes = edit?.instructorNotes ?? saved?.instructorNotes ?? "";
   const instructorNotesSource = edit?.instructorNotesSource ?? saved?.instructorNotesSource;
   if (!isMichaelNote({ instructorNotes, instructorNotesSource, michaelEvaluation: saved?.michaelEvaluation })) return instructorNotes;
-  return deductionComment(saved && { ...saved, score: edit?.score ?? saved.score, instructorNotes, instructorNotesSource }, max);
+  return rawDeductionComment(saved && { ...saved, score: edit?.score ?? saved.score, instructorNotes, instructorNotesSource }, max);
 }
 
 export function editAnswers(current: ReviewEdits, submissions: Submission[], questionId: string, patch: Partial<AnswerEdit>, max: number, pending: GradeRequest[] = []): ReviewEdits {
@@ -57,7 +57,8 @@ export function prepareGradeRequest(submission: Submission, changes?: Submission
     applied[id] = edit;
   }
   if (!Object.keys(applied).length && !(approve && submission.status === "submitted")) return;
-  const overallScore = Object.values(answers).reduce((sum, answer) => sum + (answer.feedback?.score ?? 0), 0);
+  const total = Object.values(answers).reduce((sum, answer) => sum + (answer.feedback?.score ?? 0), 0);
+  const overallScore = Number(total.toFixed(8));
   return { submissionId: submission.id, applied, updates: { answers, overallScore, status: "graded" } };
 }
 

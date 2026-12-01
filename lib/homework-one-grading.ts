@@ -1,4 +1,5 @@
 import type { AIGradingInput } from "./ai-grading";
+import type { Question } from "../app/homework/types";
 import { homeworkOneSqlEvidence } from "./homework-one-sql-evidence";
 
 // The November 24, 2026 assignment has both a MongoDB _id and an application id.
@@ -156,9 +157,14 @@ const sharedGuidance = [
 ];
 
 /** Apply the November 2026 homework rubric after rendering the individual student's question. */
-export function enrichHomeworkOneGradingInput(setId: string, input: AIGradingInput): AIGradingInput {
+export function enrichHomeworkOneGradingInput(
+  setId: string,
+  input: AIGradingInput,
+  question?: Pick<Question, "gradingPolicy" | "templateId">,
+): AIGradingInput {
   if (!homeworkIds.has(setId)) return input;
-  const guide = guides[input.questionId];
+  const guideId = guides[input.questionId] ? input.questionId : question?.templateId ?? input.questionId;
+  const guide = guides[guideId];
   if (!guide) return input;
 
   if (/\{\{\s*\w+\s*\}\}/.test([input.questionPrompt, input.questionInstructions, input.referenceSql].join("\n"))) {
@@ -167,13 +173,14 @@ export function enrichHomeworkOneGradingInput(setId: string, input: AIGradingInp
 
   const components = guide.correctness.map(([points, requirement]) => `- ${points} נק׳ — ${requirement}`);
   const referenceSql = input.referenceSql && guide.correctReference ? guide.correctReference(input.referenceSql) : input.referenceSql;
-  if (input.questionId === ageThresholdQuestionId) {
+  if (guideId === ageThresholdQuestionId) {
     components.push(ageThresholdGuidance(input.questionInstructions, referenceSql));
   }
-  const facts = homeworkOneSqlEvidence(input, referenceSql);
+  const facts = homeworkOneSqlEvidence({ ...input, questionId: guideId }, referenceSql);
   return {
     ...input,
     gradingProfile: "sql-correctness-readability",
+    ...(question?.gradingPolicy === "hw1-2026-11-24-weighted" && { gradingPolicy: question.gradingPolicy }),
     questionInstructions: [input.questionInstructions, ...sharedGuidance, ...components, guide.guidance, ...facts].join("\n"),
     referenceSql,
     expectedSchema: guide.expectedSchema ?? input.expectedSchema,

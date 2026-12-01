@@ -65,16 +65,16 @@
 .modelScore bdi { margin-inline-start: 8px; }
 .disclosure summary, .bulk summary { color: #385c54; font-size: .84rem; font-weight: 600; padding: 6px 1px; }
 .disclosure small, .bulk small { margin-inline-start: 10px; font-weight: 450; color: var(--dim); display: inline-block; }
-.disclosureBody { padding: 6px 12px 14px; border-inline-start: 2px solid var(--stroke); margin: 2px 4px 8px; }
+.disclosureBody { padding: 6px 12px 14px; border-inline-start: 2px solid var(--stroke, var(--line)); margin: 2px 4px 8px; }
 .disclosureBody p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .disclosureBody .meta { padding-top: 8px; }
 .tableWrap { overflow: auto; max-width: 100%; }
 .tableWrap table { width: max-content; min-width: 100%; border-collapse: collapse; text-align: left; font-size: .8rem; }
 .tableWrap :is(td,th) { padding: 4px 8px; border: 1px solid var(--stroke); }
 .tableWrap th { background: #f3f6f5; }
-.rubric { padding-top: 6px; }
+.rubric { margin: 0; padding-top: 6px; }
 .rubric > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 4px; font-size: .82rem; }
-.rubric dd { color: var(--teal); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.rubric dd { margin: 0; color: var(--teal); font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .formHeader { border-top: 1px solid var(--stroke); padding-top: 18px; margin-top: 16px; margin-bottom: 10px; }
 .formHeader span { font-size: .77rem; color: var(--dim); }
 .formHeader .changed { color: #845410; }
