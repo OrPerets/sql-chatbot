@@ -2,6 +2,9 @@
 
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import Link from "next/link";
+import { Info, X } from "lucide-react";
+import { GradeWorkspaceHeader } from "./GradeWorkspaceHeader";
+import shell from "./grade-workspace.module.css";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   getHomeworkQuestions,
@@ -11,16 +14,19 @@ import {
 } from "@/app/homework/services/homeworkService";
 import {
   getSubmissionById,
-  getSubmissionProgressById,
   gradeSubmission,
   gradeSubmissions,
   listSubmissions,
   listSubmissionSummaries,
 } from "@/app/homework/services/submissionService";
-import { getQuestionAnalyticsStats, listAnalyticsEvents } from "@/app/homework/services/analyticsService";
+import { GradingInsights } from "./GradingInsights";
+import { MichaelApplyDialog, MichaelPreviewDialog, GradingShortcuts, type MichaelPreviewResponse } from "./MichaelGradingDialogs";
 import { useHomeworkLocale } from "@/app/homework/context/HomeworkLocaleProvider";
-import type { Question, QuestionProgress, Submission, SubmissionSummary, SqlAnswer } from "@/app/homework/types";
-import styles from "./grade.module.css";
+import type { Question, Submission, SubmissionSummary, SqlAnswer } from "@/app/homework/types";
+import detailUi from "./grade-detail.module.css";
+import { QuestionDetail, StudentDetail } from "./GradeDetailWorkspace";
+import { editAnswers, prepareGradeRequest, removeSavedEdits, type GradeRequest, type AnswerEdit, type ReviewEdits } from "./grade-detail-edits";
+import { GradingRoster } from "./GradingRoster";
 import { exportHomeworkGradesToExcel } from "@/lib/excel-export";
 import { getAnswerText, hasAnswerText } from "@/app/homework/utils/answers";
 
@@ -40,46 +46,8 @@ interface GradeHomeworkClientProps {
   setId: string;
 }
 
-interface GradeDraftEntry {
-  score: number;
-  instructorNotes?: string;
-  aiSuggested?: boolean;  // Track if this was AI-suggested
-}
-
-// Test AI types
-interface TestAIResult {
-  submissionId: string;
-  studentId: string;
-  studentName?: string;
-  studentIdNumber?: string;
-  studentEmail?: string;
-  sql: string;
-  questionPrompt: string;
-  questionInstructions: string;
-  result: {
-    score: number;
-    comment: string;
-    confidence: number;
-    breakdown: {
-      queryCorrectness: number;
-      outputCorrectness: number;
-    };
-  };
-}
-
-interface TestAIResponse {
-  success: boolean;
-  questionId: string;
-  questionPrompt: string;
-  results: TestAIResult[];
-  errors?: string[];
-}
-
-type GradeDraft = Record<string, GradeDraftEntry>;
-type QuestionGradeDraft = Record<string, Record<string, GradeDraftEntry>>; // questionId -> submissionId -> grade
-
 type ViewMode = "student" | "question";
-type FilterStatus = "all" | "graded" | "ungraded" | "partial";
+type FilterStatus = "all" | SubmissionSummary["status"];
 type SortField = "name" | "score" | "status" | "date";
 type SortDirection = "asc" | "desc";
 
@@ -108,28 +76,6 @@ function getStudentDisplayName(summary: SubmissionSummary | undefined, fallbackS
   return summary?.studentName || summary?.studentEmail || fallbackStudentId;
 }
 
-function StudentIdentifiers({ summary, compact = false }: { summary: SubmissionSummary | undefined; compact?: boolean }) {
-  if (!summary) return null;
-
-  const shouldShowRawId = summary.studentId && summary.studentId !== summary.studentEmail;
-
-  return (
-    <span className={compact ? styles.studentIdentifierListCompact : styles.studentIdentifierList}>
-      {summary.studentIdNumber && (
-        <span className={compact ? styles.studentIdNumberSmall : styles.studentIdNumber}>ת.ז: {summary.studentIdNumber}</span>
-      )}
-      {summary.studentEmail && (
-        <span className={compact ? styles.studentEmailSmall : styles.studentEmail}>{summary.studentEmail}</span>
-      )}
-      {shouldShowRawId && (
-        <span className={compact ? styles.studentIdRawSmall : styles.studentIdRaw}>מזהה מערכת: {summary.studentId}</span>
-      )}
-    </span>
-  );
-}
-
-// Status Badge Component
-// Comment Bank Dropdown Component
 function CommentBankDropdown({
   questionId,
   comments,
@@ -149,102 +95,29 @@ function CommentBankDropdown({
   onToggle: () => void;
   direction: "rtl" | "ltr";
 }) {
-  const questionComments = comments.filter((c) => c.questionId === questionId);
-
-  return (
-    <div className={styles.commentBankContainer}>
-      <div className={styles.commentBankButtons}>
-        <button
-          type="button"
-          className={styles.commentBankToggle}
-          onClick={onToggle}
-          title="הערות נפוצות"
-        >
-          📝 {questionComments.length > 0 ? `(${questionComments.length})` : ""}
-        </button>
-        <button
-          type="button"
-          className={styles.saveCommentButton}
-          onClick={onSave}
-          title="שמור הערה וציון"
-        >
-          💾
-        </button>
-      </div>
-      {isOpen && (
-        <div className={styles.commentBankDropdown} dir={direction}>
-          <div className={styles.commentBankHeader}>
-            <strong>הערות נפוצות</strong>
-            <button type="button" onClick={onToggle} className={styles.closeButton}>✕</button>
-          </div>
-          {questionComments.length === 0 ? (
-            <p className={styles.noComments}>אין הערות שמורות לשאלה זו</p>
-          ) : (
-            <ul className={styles.commentBankList}>
-              {questionComments.map((comment) => (
-                <li key={comment.id} className={styles.commentBankItem}>
-                  <div className={styles.commentContent}>
-                    <span className={styles.commentScore}>{comment.score}/{comment.maxScore}</span>
-                    <span className={styles.commentText}>{comment.comment}</span>
-                    {comment.usageCount > 0 && (
-                      <span className={styles.commentUsage}>({comment.usageCount} שימושים)</span>
-                    )}
-                  </div>
-                  <div className={styles.commentActions}>
-                    <button
-                      type="button"
-                      className={styles.applyCommentButton}
-                      onClick={() => onApply(comment)}
-                    >
-                      החל
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.deleteCommentButton}
-                      onClick={() => onDelete(comment.id)}
-                    >
-                      🗑️
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+  const he = direction === "rtl";
+  const questionComments = comments.filter(c => c.questionId === questionId);
+  return <div className={detailUi.bank}>
+    <div className={detailUi.bankButtons}>
+      <button type="button" className={detailUi.secondary} aria-expanded={isOpen} onClick={onToggle}>
+        {he ? "בנק הערות" : "Comment bank"}{questionComments.length ? ` (${questionComments.length})` : ""}
+      </button>
+      <button type="button" className={detailUi.textButton} onClick={onSave}>{he ? "הוספה לבנק" : "Add to bank"}</button>
     </div>
-  );
+    {isOpen && <div className={detailUi.bankMenu} dir={direction} onKeyDown={e => { if (e.key === "Escape") onToggle(); }}>
+      <div className={detailUi.bankHeading}><strong>{he ? "הערות שמורות" : "Saved comments"}</strong>
+        <button className={detailUi.textButton} type="button" onClick={onToggle}>{he ? "סגירה" : "Close"}</button></div>
+      {questionComments.length === 0 ? <p>{he ? "אין הערות שמורות לשאלה זו." : "No saved comments for this question."}</p> :
+        <ul>{questionComments.map(comment => <li key={comment.id}>
+          <div className={detailUi.bankHeading}><strong dir="ltr">{comment.score}/{comment.maxScore}</strong>
+            {comment.usageCount > 0 && <small>{he ? `${comment.usageCount} שימושים` : `${comment.usageCount} uses`}</small>}</div>
+          <p dir="auto">{comment.comment}</p>
+          <div className={detailUi.bankButtons}><button className={detailUi.secondary} type="button" onClick={() => onApply(comment)}>{he ? "החלה" : "Apply"}</button>
+            <button type="button" className={detailUi.textButton} onClick={() => onDelete(comment.id)}>{he ? "מחיקה" : "Delete"}</button></div>
+        </li>)}</ul>}
+    </div>}
+  </div>;
 }
-
-function StatusBadge({ status, t }: { status: string; t: (key: string) => string }) {
-  const getStatusClass = () => {
-    switch (status) {
-      case "graded": return styles.graded;
-      case "submitted": return styles.submitted;
-      case "in_progress": return styles.inProgress;
-      case "partial": return styles.partial;
-      default: return styles.ungraded;
-    }
-  };
-
-  const getStatusText = () => {
-    switch (status) {
-      case "graded": return t("builder.grade.status.graded");
-      case "submitted": return t("builder.grade.status.submitted");
-      case "in_progress": return t("builder.grade.status.inProgress");
-      case "partial": return t("builder.grade.status.partial");
-      default: return t("builder.grade.status.ungraded");
-    }
-  };
-
-  return (
-    <span className={`${styles.statusBadge} ${getStatusClass()}`}>
-      {getStatusText()}
-    </span>
-  );
-}
-
-const SCORE_FORMATTER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1, minimumFractionDigits: 0 });
 
 function syncGradedSubmissionsCache(
   queryClient: QueryClient,
@@ -281,19 +154,15 @@ function syncGradedSubmissionsCache(
 }
 
 export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
-  // Test console.log on component mount
-  useEffect(() => {
-    console.log(`[AI Grading] 🧪 TEST: Console.log is working! Component mounted.`);
-    console.log(`[AI Grading] Component props:`, { setId });
-  }, [setId]);
-  
   const queryClient = useQueryClient();
-  const { t, direction, formatNumber } = useHomeworkLocale();
+  const { t, direction } = useHomeworkLocale();
+  const [gradeWorkspace, setGradeWorkspace] = useState<"review" | "insights">("review");
   const [viewMode, setViewMode] = useState<ViewMode>("student");
   const [activeSubmissionId, setActiveSubmissionId] = useState<string | null>(null);
   const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
-  const [gradeDraft, setGradeDraft] = useState<GradeDraft>({});
-  const [questionGradeDraft, setQuestionGradeDraft] = useState<QuestionGradeDraft>({});
+  const [edits, setEdits] = useState<ReviewEdits>({});
+  const [autoTarget, setAutoTarget] = useState<{ submissionId: string; questionId: string } | null>(null);
+  const [questionAnswerId, setQuestionAnswerId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [selectedStudentIds, setSelectedStudentIds] = useState<Set<string>>(new Set());
   const [isExporting, setIsExporting] = useState(false);
@@ -301,14 +170,15 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
   // Filtering & Sorting State
   const [filterStatus, setFilterStatus] = useState<FilterStatus>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [questionSearch, setQuestionSearch] = useState("");
   const [sortField, setSortField] = useState<SortField>("name");
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
   const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false);
   
   // Auto-save state
   const [autoSaveStatus, setAutoSaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
-  const autoSaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const lastSavedDraftRef = useRef<string>("");
+  const saveLock = useRef(false);
+  const pendingGradeRequests = useRef<GradeRequest[]>([]);
 
   // Comment Bank state
   const [showCommentBank, setShowCommentBank] = useState<string | null>(null); // questionId when showing
@@ -320,9 +190,10 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
   const [aiGradingInstructions, setAIGradingInstructions] = useState("");
   
   // Test AI state
+  const previewController = useRef<AbortController | null>(null);
   const [showTestAIDialog, setShowTestAIDialog] = useState(false);
   const [isTestingAI, setIsTestingAI] = useState(false);
-  const [testAIResults, setTestAIResults] = useState<TestAIResponse | null>(null);
+  const [testAIResults, setTestAIResults] = useState<MichaelPreviewResponse | null>(null);
   const [selectedTestQuestionId, setSelectedTestQuestionId] = useState<string | null>(null);
   
   // Track completed submissions per question (marked as done in question view)
@@ -344,30 +215,9 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
     queryFn: () => listSubmissionSummaries(setId),
   });
 
-  const analyticsQuery = useQuery({
-    queryKey: ["analytics", setId],
-    queryFn: () => listAnalyticsEvents(setId),
-  });
-
-  const questionAnalyticsStatsQuery = useQuery({
-    queryKey: ["question-analytics-stats", setId, activeQuestionId],
-    queryFn: () =>
-      getQuestionAnalyticsStats({
-        setId,
-        questionId: activeQuestionId ?? undefined,
-      }),
-    enabled: Boolean(setId && activeQuestionId),
-  });
-
   const submissionQuery = useQuery({
     queryKey: ["submission", activeSubmissionId],
     queryFn: () => (activeSubmissionId ? getSubmissionById(activeSubmissionId) : Promise.resolve(undefined)),
-    enabled: Boolean(activeSubmissionId),
-  });
-
-  const progressQuery = useQuery({
-    queryKey: ["submission", activeSubmissionId, "progress"],
-    queryFn: () => (activeSubmissionId ? getSubmissionProgressById(activeSubmissionId) : Promise.resolve(undefined)),
     enabled: Boolean(activeSubmissionId),
   });
 
@@ -459,20 +309,10 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
     },
   });
 
-  useEffect(() => {
-    if (viewMode === "student" && activeSubmissionId) return;
-    if (viewMode === "student" && summariesQuery.data?.length && !activeSubmissionId) {
-    setActiveSubmissionId(summariesQuery.data[0]!.id);
-    }
-    if (viewMode === "question" && questionsQuery.data?.length && !activeQuestionId) {
-      setActiveQuestionId(questionsQuery.data[0]!.id);
-    }
-  }, [viewMode, activeSubmissionId, activeQuestionId, summariesQuery.data, questionsQuery.data]);
-
   // Clear selected students when switching view modes
   useEffect(() => {
     setSelectedStudentIds(new Set());
-  }, [viewMode]);
+  }, [viewMode, activeQuestionId]);
 
   const questionsById = useMemo(() => {
     const map = new Map<string, Question>();
@@ -557,19 +397,13 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
   const filteredSummaries = useMemo(() => {
     let filtered = [...summaries];
     
-    // Apply status filter
     if (filterStatus !== "all") {
-      filtered = filtered.filter(summary => {
-        if (filterStatus === "graded") return summary.status === "graded";
-        if (filterStatus === "ungraded") return summary.status !== "graded" && summary.status !== "submitted";
-        if (filterStatus === "partial") return summary.status === "submitted" || (summary.progress > 0 && summary.progress < 1);
-        return true;
-      });
+      filtered = filtered.filter(summary => summary.status === filterStatus);
     }
-    
+
     // Apply search filter - search by system ID, email, name, and ID number
     if (searchQuery.trim()) {
-      const query = searchQuery.toLowerCase();
+      const query = searchQuery.trim().toLowerCase();
       filtered = filtered.filter(summary => 
         summary.studentId.toLowerCase().includes(query) ||
         (summary.studentEmail && summary.studentEmail.toLowerCase().includes(query)) ||
@@ -586,6 +420,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
           comparison = getStudentDisplayName(a, a.studentId).localeCompare(getStudentDisplayName(b, b.studentId));
           break;
         case "score":
+          if ((a.status === "graded") !== (b.status === "graded")) return a.status === "graded" ? -1 : 1;
           comparison = (a.overallScore ?? 0) - (b.overallScore ?? 0);
           break;
         case "status":
@@ -601,135 +436,122 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
     return filtered;
   }, [summaries, filterStatus, searchQuery, sortField, sortDirection]);
 
+  const filteredQuestions = useMemo(() => {
+    const needle = questionSearch.trim().toLocaleLowerCase();
+    return (questionsQuery.data ?? []).filter((question, index) =>
+      [question.prompt, question.instructions, String(index + 1)].some(value => value?.toLocaleLowerCase().includes(needle)),
+    );
+  }, [questionsQuery.data, questionSearch]);
+
+  useEffect(() => {
+    if (viewMode === "student" && !filteredSummaries.some(item => item.id === activeSubmissionId)) {
+      const next = filteredSummaries.find(item => item.status === "submitted")
+        ?? filteredSummaries.find(item => item.status === "graded")
+        ?? filteredSummaries[0];
+      setActiveSubmissionId(next?.id ?? null);
+    }
+    if (viewMode === "question" && !filteredQuestions.some(item => item.id === activeQuestionId)) {
+      setActiveQuestionId(filteredQuestions[0]?.id ?? null);
+    }
+  }, [viewMode, activeSubmissionId, activeQuestionId, filteredSummaries, filteredQuestions]);
+
+  const editableQueue = useMemo(() => (allSubmissionsQuery.data ?? []).filter(item =>
+    item.status !== "in_progress" && activeQuestionId && hasAnswerText(item.answers[activeQuestionId]) && !completedSubmissions.get(activeQuestionId)?.has(item.id)
+  ), [allSubmissionsQuery.data, activeQuestionId, completedSubmissions]);
+  const focusedAnswer = editableQueue.find(item => item.id === questionAnswerId) ?? editableQueue[0];
+  const selectedQueue = editableQueue.filter(item => selectedStudentIds.has(item.id));
+  const bulkRequests = selectedQueue.flatMap(item => prepareGradeRequest(item, edits[item.id], activeQuestionId!) ?? []);
   const gradeMutation = useMutation({
-    mutationFn: async () => {
-      if (viewMode === "student") {
-      if (!activeSubmissionId || !submissionQuery.data) return;
-      const submission = submissionQuery.data;
-      const answersPayload: Submission["answers"] = Object.fromEntries(
-        Object.entries(submission.answers).map(([questionId, answer]) => {
-          const draft = gradeDraft[questionId];
-          const question = questionsById.get(questionId);
-            const sqlAnswer = answer as SqlAnswer;
-          const maxPoints = question?.points ?? draft?.score ?? 0;
-          const score = draft ? Math.min(maxPoints, Math.max(0, draft.score)) : sqlAnswer.feedback?.score ?? 0;
-          return [
-            questionId,
-            {
-              ...sqlAnswer,
-              feedback: {
-                ...sqlAnswer.feedback,
-                questionId,
-                score,
-                autoNotes: sqlAnswer.feedback?.autoNotes ?? "",
-                instructorNotes: draft?.instructorNotes ?? sqlAnswer.feedback?.instructorNotes,
-                rubricBreakdown: sqlAnswer.feedback?.rubricBreakdown ?? [],
-              },
-            },
-          ];
-        }),
-      );
-
-      const overallScore = Object.values(answersPayload).reduce((sum, current) => sum + (current.feedback?.score ?? 0), 0);
-      return gradeSubmission(activeSubmissionId, {
-        answers: answersPayload,
-        overallScore,
-        status: "graded",
-      });
-      } else {
-        // Per-question view: grade selected students or all if none selected
-        if (!activeQuestionId) return;
-        const allSubmissions = allSubmissionsQuery.data ?? [];
-        const submissionsToGrade = selectedStudentIds.size > 0
-          ? allSubmissions.filter((s) => selectedStudentIds.has(s.id))
-          : allSubmissions;
-
-        const question = questionsById.get(activeQuestionId);
-        if (!question) return;
-
-        const updates = submissionsToGrade.flatMap((submission) => {
-            const draft = questionGradeDraft[activeQuestionId]?.[submission.id];
-            if (!draft) return [];
-
-            const answer = submission.answers[activeQuestionId] as SqlAnswer | undefined;
-            if (!answer) return [];
-
-            const maxPoints = question.points ?? draft.score ?? 0;
-            const score = Math.min(maxPoints, Math.max(0, draft.score));
-            
-            const updatedAnswer: SqlAnswer = {
-              ...answer,
-              feedback: {
-                ...answer.feedback,
-                questionId: activeQuestionId,
-                score,
-                autoNotes: answer.feedback?.autoNotes ?? "",
-                instructorNotes: draft.instructorNotes ?? answer.feedback?.instructorNotes,
-                rubricBreakdown: answer.feedback?.rubricBreakdown ?? [],
-              },
-            };
-
-            const updatedAnswers: Submission["answers"] = {
-              ...submission.answers,
-              [activeQuestionId]: updatedAnswer,
-            };
-
-            const overallScore = Object.values(updatedAnswers).reduce(
-              (sum, ans) => sum + (ans.feedback?.score ?? 0),
-              0
-            );
-
-            return [{
-              submissionId: submission.id,
-              updates: {
-                answers: updatedAnswers,
-                overallScore,
-                status: "graded" as const,
-              },
-            }];
-          });
-
-        if (updates.length === 0) return [];
-        return gradeSubmissions(updates);
-      }
+    mutationFn: async (requests: GradeRequest[]) => {
+      if (requests.length === 1) return [await gradeSubmission(requests[0].submissionId, requests[0].updates)];
+      return gradeSubmissions(requests.map(({ submissionId, updates }) => ({ submissionId, updates })));
     },
-    onSuccess: async (updated) => {
-      if (!updated) return;
-      const updatedSubmissions = Array.isArray(updated) ? updated : [updated];
-      syncGradedSubmissionsCache(queryClient, setId, updatedSubmissions);
+    onMutate: () => { saveLock.current = true; setAutoSaveStatus("saving"); },
+    onSuccess: async (updated, requests) => {
+      syncGradedSubmissionsCache(queryClient, setId, updated);
+      const savedIds = new Set(updated.map(item => item.id));
+      const saved = requests.filter(request => savedIds.has(request.submissionId));
+      setEdits(current => removeSavedEdits(current, saved));
+      setAutoSaveStatus("saved");
+      setStatusMessage(t(updated.length === 1 ? "builder.grade.saveSuccess" : "builder.grade.saveSuccessMultiple", { count: updated.length }));
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["submissions", setId, "summaries"] }),
         queryClient.invalidateQueries({ queryKey: ["submissions", setId, "all"] }),
         queryClient.invalidateQueries({ queryKey: ["analytics", setId] }),
       ]);
-      setStatusMessage(Array.isArray(updated) 
-        ? t("builder.grade.saveSuccessMultiple", { count: updated.length })
-        : t("builder.grade.saveSuccess"));
-      setSelectedStudentIds(new Set());
-      
-      // Update auto-save status
-      setAutoSaveStatus("saved");
-      lastSavedDraftRef.current = JSON.stringify(viewMode === "student" ? gradeDraft : questionGradeDraft);
-      
-      // Reset to idle after 3 seconds
-      setTimeout(() => setAutoSaveStatus("idle"), 3000);
     },
+    onError: () => { setStatusMessage(direction === "rtl" ? "שמירת הציון נכשלה. השינויים עדיין זמינים לניסיון נוסף." : "The grade could not be saved. Your edits are available to retry."); },
+    onSettled: () => { saveLock.current = false; pendingGradeRequests.current = []; },
   });
+  const saveStateFor = (id: string | undefined, questionId?: string) => {
+    const applies = gradeMutation.variables?.some(r => r.submissionId === id && (!questionId || !Object.keys(r.applied).length || r.applied[questionId]));
+    if (!applies) return "idle" as const;
+    if (gradeMutation.isError) return "error" as const;
+    if (gradeMutation.isPending) return "saving" as const;
+    return autoSaveStatus;
+  };
+  const persist = (requests: GradeRequest[]) => {
+    if (!requests.length || saveLock.current) return;
+    saveLock.current = true;
+    pendingGradeRequests.current = requests;
+    setAutoTarget(null);
+    return gradeMutation.mutateAsync(requests);
+  };
+  const saveVisible = () => {
+    if (viewMode === "student" && submissionQuery.data) {
+      const request = prepareGradeRequest(submissionQuery.data, edits[submissionQuery.data.id], undefined, true);
+      if (request) void persist([request])?.catch(() => {});
+    } else if (bulkRequests.length) {
+      if (bulkRequests.length > 1 && !window.confirm(direction === "rtl" ? `לשמור את השינויים ב-${bulkRequests.length} ההגשות שנבחרו?` : `Save changes to the ${bulkRequests.length} selected submissions?`)) return;
+      void persist(bulkRequests)?.catch(() => {});
+    } else if (!selectedQueue.length && focusedAnswer) {
+      const request = prepareGradeRequest(focusedAnswer, edits[focusedAnswer.id], activeQuestionId!);
+      if (request) void persist([request])?.catch(() => {});
+    }
+  };
+  const updateAnswers = (targets: Submission[], questionId: string, patch: Partial<AnswerEdit>, bulk = false) => {
+    if (!targets.length || !questionId) return;
+    setAutoTarget(!bulk && targets.length === 1 ? { submissionId: targets[0].id, questionId } : null);
+    setAutoSaveStatus("unsaved");
+    const pending = pendingGradeRequests.current;
+    setEdits(current => editAnswers(current, targets, questionId, patch, questionsById.get(questionId)?.points ?? 100, pending));
+  };
+  const autoSaveRef = useRef<() => void>(() => {});
+  autoSaveRef.current = () => {
+    if (!autoTarget || gradeWorkspace !== "review" || saveLock.current || selectedQueue.length) return;
+    const target = viewMode === "student" ? submissionQuery.data : focusedAnswer;
+    if (target?.id !== autoTarget.submissionId || (viewMode === "question" && activeQuestionId !== autoTarget.questionId)) return;
+    const request = prepareGradeRequest(target, edits[target.id], viewMode === "student" ? undefined : autoTarget.questionId);
+    if (request) void persist([request])?.catch(() => {});
+  };
+  useEffect(() => {
+    if (!autoTarget) return;
+    const timer = window.setTimeout(() => autoSaveRef.current(), 30000);
+    return () => window.clearTimeout(timer);
+  }, [autoTarget, gradeMutation.isPending]);
+  const saveVisibleRef = useRef(saveVisible);
+  saveVisibleRef.current = saveVisible;
+  const hasUnsavedEdits = Object.keys(edits).length > 0;
+  useEffect(() => {
+    if (!hasUnsavedEdits) return;
+    const protectEdits = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", protectEdits);
+    return () => window.removeEventListener("beforeunload", protectEdits);
+  }, [hasUnsavedEdits]);
 
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger if user is typing in an input
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
-        return;
-      }
-
-      // Ctrl/Cmd + S to save
-      if ((e.ctrlKey || e.metaKey) && e.key === "s") {
+      if (gradeWorkspace !== "review" || showKeyboardShortcuts || showAIGradingDialog || showTestAIDialog || e.defaultPrevented) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        gradeMutation.mutate();
+        saveVisibleRef.current();
         return;
       }
+      if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest("input, textarea, select, dialog"))) return;
 
       // Arrow keys for navigation
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -743,7 +565,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
             setActiveSubmissionId(filteredSummaries[nextIndex]?.id || null);
           }
         } else {
-          const questions = questionsQuery.data ?? [];
+          const questions = filteredQuestions;
           const currentIndex = questions.findIndex(q => q.id === activeQuestionId);
           if (currentIndex !== -1) {
             const nextIndex = e.key === "ArrowRight"
@@ -770,7 +592,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [viewMode, activeSubmissionId, activeQuestionId, questionsQuery.data, gradeMutation, filteredSummaries]);
+  }, [gradeWorkspace, showKeyboardShortcuts, showAIGradingDialog, showTestAIDialog, viewMode, activeSubmissionId, activeQuestionId, filteredQuestions, filteredSummaries]);
 
   // Compute question statistics for per-question view
   const questionStats = useMemo(() => {
@@ -789,20 +611,20 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
       const totalPoints = question.points ?? 0;
 
       allSubmissions.forEach((submission) => {
+        if (submission.status === "in_progress") return;
         const answer = submission.answers[question.id] as SqlAnswer | undefined;
-        if (hasAnswerText(answer)) {
-          answeredCount++;
-          const score = answer.feedback?.score ?? 0;
+        if (!hasAnswerText(answer)) return;
+        answeredCount++;
+        const score = answer?.feedback?.score;
+        if (submission.status === "graded" && typeof score === "number" && Number.isFinite(score)) {
+          gradedCount++;
           totalScore += score;
-          if (submission.status === "graded" || answer.feedback?.score !== undefined) {
-            gradedCount++;
-          }
         }
       });
 
       stats.set(question.id, {
         answeredCount,
-        averageScore: answeredCount > 0 ? totalScore / answeredCount : 0,
+        averageScore: gradedCount > 0 ? totalScore / gradedCount : 0,
         gradedCount,
         totalPoints,
       });
@@ -811,100 +633,18 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
     return stats;
   }, [questionsQuery.data, allSubmissionsQuery.data]);
 
-  // Compute overall grading progress
-  const gradingProgress = useMemo(() => {
-    const summaries = summariesQuery.data ?? [];
-    if (summaries.length === 0) return { total: 0, graded: 0, percentage: 0 };
-    
-    const totalQuestions = (questionsQuery.data ?? []).length * summaries.length;
-    const gradedQuestions = summaries.reduce((count, summary) => {
-      return count + (summary.status === "graded" ? (questionsQuery.data ?? []).length : 0);
-    }, 0);
-    
-    return {
-      total: totalQuestions,
-      graded: gradedQuestions,
-      percentage: totalQuestions > 0 ? (gradedQuestions / totalQuestions) * 100 : 0,
-    };
-  }, [summariesQuery.data, questionsQuery.data]);
-
-  useEffect(() => {
-    if (viewMode === "student") {
-    const submission = submissionQuery.data;
-    if (!submission) return;
-    const draft: GradeDraft = {};
-    Object.entries(submission.answers).forEach(([questionId, answer]) => {
-      const question = questionsById.get(questionId);
-        const sqlAnswer = answer as SqlAnswer;
-      // Use saved score if it exists, otherwise start with 0
-      draft[questionId] = {
-        score: sqlAnswer.feedback?.score ?? 0,
-        instructorNotes: sqlAnswer.feedback?.instructorNotes ?? "",
-      };
-    });
-    lastSavedDraftRef.current = JSON.stringify(draft);
-    setGradeDraft(draft);
-    } else if (viewMode === "question" && activeQuestionId) {
-      const allSubmissions = allSubmissionsQuery.data ?? [];
-      const question = questionsById.get(activeQuestionId);
-      const draft: Record<string, GradeDraftEntry> = {};
-      
-      allSubmissions.forEach((submission) => {
-        const answer = submission.answers[activeQuestionId] as SqlAnswer | undefined;
-        if (answer) {
-          // Use saved score if it exists, otherwise start with 0
-          const instructorNotes = answer.feedback?.instructorNotes ?? "";
-          if (instructorNotes) {
-            console.log(`[Load Draft] Question ${activeQuestionId}, Submission ${submission.id}: Found instructorNotes:`, instructorNotes.substring(0, 100));
-          }
-          draft[submission.id] = {
-            score: answer.feedback?.score ?? 0,
-            instructorNotes,
-          };
-        }
-      });
-      
-      setQuestionGradeDraft((prev) => {
-        const loaded = { ...prev, [activeQuestionId]: draft };
-        lastSavedDraftRef.current = JSON.stringify(loaded);
-        return loaded;
-      });
-    }
-  }, [viewMode, submissionQuery.data, allSubmissionsQuery.data, activeQuestionId, questionsById]);
-
-  // Auto-save effect - moved after gradeMutation definition
-  useEffect(() => {
-    const currentDraft = JSON.stringify(viewMode === "student" ? gradeDraft : questionGradeDraft);
-    
-    if (currentDraft !== lastSavedDraftRef.current && lastSavedDraftRef.current !== "") {
-      setAutoSaveStatus("unsaved");
-      
-      // Clear any existing timeout
-      if (autoSaveTimeoutRef.current) {
-        clearTimeout(autoSaveTimeoutRef.current);
-      }
-      
-      // Set new auto-save timeout (30 seconds)
-      autoSaveTimeoutRef.current = setTimeout(() => {
-        setAutoSaveStatus("saving");
-        gradeMutation.mutate();
-      }, 30000);
-    }
-    
-    return () => {
-      if (autoSaveTimeoutRef.current) {
-        clearTimeout(autoSaveTimeoutRef.current);
-      }
-    };
-  }, [gradeDraft, questionGradeDraft, viewMode, gradeMutation]);
-
   const publishMutation = useMutation({
     mutationFn: () => publishHomeworkGrades(setId),
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ["submissions", setId, "summaries"] });
       queryClient.invalidateQueries({ queryKey: ["analytics", setId] });
-      setStatusMessage(result.message);
+      if (!result.submissions?.length && !result.updated) {
+        setStatusMessage(direction === "rtl" ? "לא פורסמו ציונים. הציונים השמורים זמינים במסך הבדיקה." : "No grades were published. Saved grades are available for review.");
+      } else {
+        setStatusMessage(result.message);
+      }
     },
+    onError: () => setStatusMessage(direction === "rtl" ? "פרסום הציונים נכשל." : "Grade publication failed."),
   });
 
   const submittedCount = summaries.filter(summary => summary.status === "submitted").length;
@@ -957,39 +697,34 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
     },
   });
 
-  // Test AI mutation
   const testAIMutation = useMutation({
     mutationFn: async (questionId: string) => {
+      const controller = new AbortController();
+      previewController.current = controller;
       setIsTestingAI(true);
       setTestAIResults(null);
-      
       const response = await fetch("/api/grading/test-ai", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ 
-          homeworkSetId: setId,
-          questionId,
-          additionalGradingInstructions: aiGradingInstructions.trim() || undefined,
-        }),
+        signal: controller.signal,
+        body: JSON.stringify({ homeworkSetId: setId, questionId, additionalGradingInstructions: aiGradingInstructions.trim() || undefined }),
       });
-      
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Failed to test AI evaluation");
-      }
-      
-      return response.json() as Promise<TestAIResponse>;
+      if (!response.ok) throw new Error(direction === "rtl" ? "הצגת המדגם נכשלה. אפשר לנסות שוב." : "The preview failed. Please try again.");
+      return response.json() as Promise<MichaelPreviewResponse>;
     },
-    onSuccess: (data) => {
-      setTestAIResults(data);
+    onSuccess: data => {
+      if (!previewController.current?.signal.aborted) setTestAIResults(data);
     },
-    onError: (error: Error) => {
-      setStatusMessage(`שגיאה בבדיקת AI: ${error.message}`);
-    },
-    onSettled: () => {
-      setIsTestingAI(false);
-    },
+    onSettled: () => { setIsTestingAI(false); },
   });
+
+  const closePreview = () => {
+    previewController.current?.abort();
+    setShowTestAIDialog(false);
+    setTestAIResults(null);
+    setSelectedTestQuestionId(null);
+    testAIMutation.reset();
+  };
 
   const handleExportGrades = useCallback(async () => {
     if (isExporting) return;
@@ -1024,421 +759,108 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
     }
   }, [allSubmissionsQuery.data, homeworkQuery.data?.title, isExporting, questionsQuery.data, setId, summariesQuery.data]);
 
-  // Bulk grading helpers
-  const handleBulkScoreChange = useCallback((newScore: number) => {
-    if (!activeQuestionId) return;
-    const allSubmissions = allSubmissionsQuery.data ?? [];
-    const submissionsToUpdate = selectedStudentIds.size > 0
-      ? allSubmissions.filter((s) => selectedStudentIds.has(s.id))
-      : allSubmissions;
-
-    setQuestionGradeDraft((prev) => {
-      const questionDraft = prev[activeQuestionId] ?? {};
-      const updated: Record<string, GradeDraftEntry> = { ...questionDraft };
-      
-      submissionsToUpdate.forEach((submission) => {
-        updated[submission.id] = {
-          ...questionDraft[submission.id],
-          score: newScore,
-        };
-      });
-
-      return {
-        ...prev,
-        [activeQuestionId]: updated,
-      };
+  const toggleStudentSelection = (id: string) => {
+    if (!editableQueue.some(item => item.id === id)) return;
+    setSelectedStudentIds(current => {
+      const selected = new Set(current);
+      if (selected.has(id)) selected.delete(id);
+      else selected.add(id);
+      return selected;
     });
-  }, [activeQuestionId, selectedStudentIds, allSubmissionsQuery.data]);
-
-  const handleBulkNotesChange = useCallback((notes: string) => {
-    if (!activeQuestionId) return;
-    const allSubmissions = allSubmissionsQuery.data ?? [];
-    const submissionsToUpdate = selectedStudentIds.size > 0
-      ? allSubmissions.filter((s) => selectedStudentIds.has(s.id))
-      : allSubmissions;
-
-    setQuestionGradeDraft((prev) => {
-      const questionDraft = prev[activeQuestionId] ?? {};
-      const updated: Record<string, GradeDraftEntry> = { ...questionDraft };
-      
-      submissionsToUpdate.forEach((submission) => {
-        updated[submission.id] = {
-          ...questionDraft[submission.id],
-          instructorNotes: notes,
-        };
-      });
-
-      return {
-        ...prev,
-        [activeQuestionId]: updated,
-      };
-    });
-  }, [activeQuestionId, selectedStudentIds, allSubmissionsQuery.data]);
-
-  const toggleStudentSelection = useCallback((submissionId: string) => {
-    setSelectedStudentIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(submissionId)) {
-        next.delete(submissionId);
-      } else {
-        next.add(submissionId);
-      }
-      return next;
-    });
-  }, []);
-
-  const toggleAllStudents = useCallback(() => {
-    const allSubmissions = allSubmissionsQuery.data ?? [];
-    if (!activeQuestionId) return;
-    
-    const submissionsForQuestion = allSubmissions.filter(
-      (s) => s.answers[activeQuestionId] as SqlAnswer | undefined
-    );
-    
-    setSelectedStudentIds((prev) => {
-      if (prev.size === submissionsForQuestion.length) {
-        return new Set();
-      }
-      return new Set(submissionsForQuestion.map((s) => s.id));
-    });
-  }, [activeQuestionId, allSubmissionsQuery.data]);
-
-  const saveCurrentGradeForQuestion = useCallback(async (questionId: string, submissionId?: string) => {
-    if (viewMode === "student") {
-      if (!activeSubmissionId || !submissionQuery.data) return false;
-
-      const currentSubmission = submissionQuery.data;
-      const answersPayload: Submission["answers"] = Object.fromEntries(
-        Object.entries(currentSubmission.answers).map(([answerQuestionId, answer]) => {
-          const draft = gradeDraft[answerQuestionId];
-          const question = questionsById.get(answerQuestionId);
-          const sqlAnswer = answer as SqlAnswer;
-          const maxPoints = question?.points ?? draft?.score ?? 0;
-          const score = draft ? Math.min(maxPoints, Math.max(0, draft.score)) : sqlAnswer.feedback?.score ?? 0;
-
-          return [
-            answerQuestionId,
-            {
-              ...sqlAnswer,
-              feedback: {
-                ...sqlAnswer.feedback,
-                questionId: answerQuestionId,
-                score,
-                autoNotes: sqlAnswer.feedback?.autoNotes ?? "",
-                instructorNotes: draft?.instructorNotes ?? sqlAnswer.feedback?.instructorNotes,
-                rubricBreakdown: sqlAnswer.feedback?.rubricBreakdown ?? [],
-              },
-            },
-          ];
-        }),
-      );
-
-      const overallScore = Object.values(answersPayload).reduce(
-        (sum, current) => sum + (current.feedback?.score ?? 0),
-        0,
-      );
-
-      const updatedSubmission = await gradeSubmission(activeSubmissionId, {
-        answers: answersPayload,
-        overallScore,
-        status: "graded",
-      });
-
-      syncGradedSubmissionsCache(queryClient, setId, [updatedSubmission]);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["submissions", setId, "summaries"] }),
-        queryClient.invalidateQueries({ queryKey: ["submissions", setId, "all"] }),
-      ]);
-      return true;
-    }
-
-    if (!submissionId) return false;
-
-    const targetSubmission = allSubmissionsQuery.data?.find((item) => item.id === submissionId);
-    if (!targetSubmission) return false;
-
-    const answer = targetSubmission.answers[questionId] as SqlAnswer | undefined;
-    if (!answer) return false;
-
-    const draft = questionGradeDraft[questionId]?.[submissionId];
-    const displayQuestion = getDisplayQuestion(questionId, targetSubmission.studentId);
-    const baseQuestion = questionsById.get(questionId);
-    const maxPoints = displayQuestion?.points ?? baseQuestion?.points ?? draft?.score ?? answer.feedback?.score ?? 0;
-    const score = draft ? Math.min(maxPoints, Math.max(0, draft.score)) : answer.feedback?.score ?? 0;
-
-    const updatedAnswer: SqlAnswer = {
-      ...answer,
-      feedback: {
-        ...answer.feedback,
-        questionId,
-        score,
-        autoNotes: answer.feedback?.autoNotes ?? "",
-        instructorNotes: draft?.instructorNotes ?? answer.feedback?.instructorNotes,
-        rubricBreakdown: answer.feedback?.rubricBreakdown ?? [],
-      },
-    };
-
-    const updatedAnswers: Submission["answers"] = {
-      ...targetSubmission.answers,
-      [questionId]: updatedAnswer,
-    };
-
-    const overallScore = Object.values(updatedAnswers).reduce(
-      (sum, current) => sum + (current.feedback?.score ?? 0),
-      0,
-    );
-
-    const updatedSubmission = await gradeSubmission(submissionId, {
-      answers: updatedAnswers,
-      overallScore,
-      status: "graded",
-    });
-
-    syncGradedSubmissionsCache(queryClient, setId, [updatedSubmission]);
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["submissions", setId, "summaries"] }),
-      queryClient.invalidateQueries({ queryKey: ["submissions", setId, "all"] }),
-    ]);
-    return true;
-  }, [
-    activeSubmissionId,
-    allSubmissionsQuery.data,
-    getDisplayQuestion,
-    gradeDraft,
-    queryClient,
-    questionGradeDraft,
-    questionsById,
-    setId,
-    submissionQuery.data,
-    viewMode,
-  ]);
-
-  // Save single submission and mark as done
-  const handleMarkAsDone = useCallback(async (submissionId: string) => {
-    if (!activeQuestionId || savingSubmissionId === submissionId) return;
-    
-    setSavingSubmissionId(submissionId);
-    
+  };
+  const toggleAllStudents = () => setSelectedStudentIds(
+    selectedQueue.length === editableQueue.length ? new Set() : new Set(editableQueue.map(item => item.id))
+  );
+  const handleMarkAsDone = async (id: string) => {
+    const item = editableQueue.find(submission => submission.id === id);
+    if (!item || !activeQuestionId || saveLock.current) return;
+    setSavingSubmissionId(id);
     try {
-      const submission = allSubmissionsQuery.data?.find((s) => s.id === submissionId);
-      if (!submission) return;
-
-      const draft = questionGradeDraft[activeQuestionId]?.[submissionId];
-      const question = questionsById.get(activeQuestionId);
-      if (!question) return;
-
-      const answer = submission.answers[activeQuestionId] as SqlAnswer | undefined;
-      if (!answer) return;
-
-      const maxPoints = question.points ?? draft?.score ?? 0;
-      const score = draft ? Math.min(maxPoints, Math.max(0, draft.score)) : answer.feedback?.score ?? 0;
-      
-      const updatedAnswer: SqlAnswer = {
-        ...answer,
-        feedback: {
-          ...answer.feedback,
-          questionId: activeQuestionId,
-          score,
-          autoNotes: answer.feedback?.autoNotes ?? "",
-          instructorNotes: draft?.instructorNotes ?? answer.feedback?.instructorNotes,
-          rubricBreakdown: answer.feedback?.rubricBreakdown ?? [],
-        },
-      };
-
-      const updatedAnswers: Submission["answers"] = {
-        ...submission.answers,
-        [activeQuestionId]: updatedAnswer,
-      };
-
-      const overallScore = Object.values(updatedAnswers).reduce(
-        (sum, ans) => sum + (ans.feedback?.score ?? 0),
-        0
-      );
-
-      const updatedSubmission = await gradeSubmission(submissionId, {
-        answers: updatedAnswers,
-        overallScore,
-        status: "graded",
-      });
-      syncGradedSubmissionsCache(queryClient, setId, [updatedSubmission]);
-
-      // Mark as completed and remove from view
-      setCompletedSubmissions((prev) => {
-        const next = new Map(prev);
-        const questionCompleted = next.get(activeQuestionId) ?? new Set();
-        questionCompleted.add(submissionId);
-        next.set(activeQuestionId, questionCompleted);
+      const request = prepareGradeRequest(item, edits[id], activeQuestionId, true);
+      if (request) await persist([request]);
+      setCompletedSubmissions(current => {
+        const next = new Map(current);
+        next.set(activeQuestionId, new Set([...(current.get(activeQuestionId) ?? []), id]));
         return next;
       });
-
-      // Remove from draft
-      setQuestionGradeDraft((prev) => {
-        const next = { ...prev };
-        if (next[activeQuestionId]) {
-          const questionDraft = { ...next[activeQuestionId] };
-          delete questionDraft[submissionId];
-          next[activeQuestionId] = questionDraft;
-        }
-        return next;
-      });
-
-      // Invalidate queries to refresh data
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["submissions", setId, "summaries"] }),
-        queryClient.invalidateQueries({ queryKey: ["submissions", setId, "all"] }),
-      ]);
-      
-      setStatusMessage("הציון נשמר והתשובה הוסרה מהרשימה");
-    } catch (error) {
-      console.error("Failed to save submission:", error);
-      setStatusMessage("שגיאה בשמירת הציון");
-    } finally {
-      setSavingSubmissionId(null);
-    }
-  }, [activeQuestionId, allSubmissionsQuery.data, questionGradeDraft, questionsById, queryClient, setId, savingSubmissionId]);
-
-  // Apply a saved comment from the comment bank
-  const applyCommentFromBank = useCallback((questionId: string, comment: CommentBankEntry, submissionId?: string) => {
-    if (viewMode === "student") {
-      setGradeDraft((prev) => ({
-        ...prev,
-        [questionId]: {
-          ...prev[questionId],
-          score: comment.score,
-          instructorNotes: comment.comment,
-        },
-      }));
-    } else if (viewMode === "question" && submissionId) {
-      setQuestionGradeDraft((prev) => ({
-        ...prev,
-        [questionId]: {
-          ...prev[questionId],
-          [submissionId]: {
-            ...prev[questionId]?.[submissionId],
-            score: comment.score,
-            instructorNotes: comment.comment,
-          },
-        },
-      }));
-    }
-    useCommentMutation.mutate(comment.id);
-    setShowCommentBank(null);
-  }, [viewMode, useCommentMutation]);
-
-  // Save current comment to the comment bank
-  const saveCurrentCommentToBank = useCallback(async (questionId: string, submissionId?: string) => {
-    const question = questionsById.get(questionId);
-    const maxScore = question?.points ?? 10;
-    
-    let comment: string;
-    let score: number;
-    
-    if (viewMode === "student") {
-      const draft = gradeDraft[questionId];
-      comment = draft?.instructorNotes ?? "";
-      score = draft?.score ?? 0;
-    } else if (submissionId) {
-      const draft = questionGradeDraft[questionId]?.[submissionId];
-      comment = draft?.instructorNotes ?? "";
-      score = draft?.score ?? 0;
-    } else {
-      return;
-    }
-    
-    if (!comment.trim()) {
-      setStatusMessage("אין הערה לשמירה");
-      return;
-    }
-    
-    try {
-      setSavingComment(submissionId ? `${questionId}-${submissionId}` : questionId);
-      const didSaveGrade = await saveCurrentGradeForQuestion(questionId, submissionId);
-      if (!didSaveGrade) {
-        setStatusMessage("לא נמצאה הגשה פעילה לשמירת ההערה");
-        setSavingComment(null);
-        return;
-      }
-      saveCommentMutation.mutate({ questionId, comment, score, maxScore });
-    } catch (error) {
-      console.error("Failed to save instructor note", error);
-      setSavingComment(null);
-      setStatusMessage("שגיאה בשמירת הערת המדריך");
-    }
-  }, [viewMode, gradeDraft, questionGradeDraft, questionsById, saveCommentMutation, saveCurrentGradeForQuestion]);
-
+      setSelectedStudentIds(current => { const next = new Set(current); next.delete(id); return next; });
+    } catch {
+      // The mutation keeps the draft and displays the retry state.
+    } finally { setSavingSubmissionId(null); }
+  };
+  const renderCommentBank = (questionId: string, submissionId?: string) => {
+    const item = submissionId ? editableQueue.find(s => s.id === submissionId) : submissionQuery.data;
+    if (!item || item.status === "in_progress") return null;
+    const key = `${questionId}-${item.id}`;
+    const saveToBank = async () => {
+      if (saveLock.current) return;
+      const draft = edits[item.id]?.[questionId];
+      const feedback = item.answers[questionId]?.feedback;
+      const comment = draft?.instructorNotes ?? feedback?.instructorNotes ?? "";
+      if (!comment.trim()) { setStatusMessage(direction === "rtl" ? "אין הערה לשמירה" : "Enter a comment to save."); return; }
+      try {
+        const request = prepareGradeRequest(item, edits[item.id], questionId);
+        if (request) await persist([request]);
+        saveCommentMutation.mutate({ questionId, comment, score: draft?.score ?? feedback?.score ?? 0, maxScore: questionsById.get(questionId)?.points ?? 10 });
+      } catch { /* Grade save errors are displayed by the mutation. */ }
+    };
+    return <CommentBankDropdown questionId={questionId} comments={commentBankQuery.data ?? []}
+      onApply={entry => {
+        updateAnswers([item], questionId, { score: entry.score, instructorNotes: entry.comment });
+        useCommentMutation.mutate(entry.id); setShowCommentBank(null);
+      }}
+      onSave={() => { void saveToBank(); }} onDelete={id => deleteCommentMutation.mutate(id)}
+      isOpen={showCommentBank === key} onToggle={() => setShowCommentBank(showCommentBank === key ? null : key)} direction={direction}/>;
+  };
   const submission = submissionQuery.data;
-  const progress = progressQuery.data as QuestionProgress[] | undefined;
-  const analytics = analyticsQuery.data ?? [];
 
   // Find next ungraded submission
   const nextUngradedId = useMemo(() => {
     const currentIndex = filteredSummaries.findIndex(s => s.id === activeSubmissionId);
     for (let i = currentIndex + 1; i < filteredSummaries.length; i++) {
-      if (filteredSummaries[i].status !== "graded") {
+      if (filteredSummaries[i].status === "submitted") {
         return filteredSummaries[i].id;
       }
     }
     // Wrap around to the beginning
     for (let i = 0; i < currentIndex; i++) {
-      if (filteredSummaries[i].status !== "graded") {
+      if (filteredSummaries[i].status === "submitted") {
         return filteredSummaries[i].id;
       }
     }
     return null;
   }, [filteredSummaries, activeSubmissionId]);
 
-  const gradedCount = summaries.filter((item) => item.status === "graded").length;
-  const averageScore = summaries.length
-    ? Math.round((summaries.reduce((sum, item) => sum + (item.overallScore ?? 0), 0) / summaries.length))
-    : undefined;
+  const gradedRecords = summaries.filter(item => item.status === "graded");
+  const finalScores = gradedRecords.flatMap(item => typeof item.overallScore === "number" && Number.isFinite(item.overallScore) ? [item.overallScore] : []);
+  const averageScore = finalScores.length ? finalScores.reduce((sum, score) => sum + score, 0) / finalScores.length : undefined;
   const totalPoints = useMemo(
     () =>
       (questionsQuery.data ?? []).reduce((sum, question) => sum + (question.points ?? 0), 0),
     [questionsQuery.data],
   );
 
-  // Quick score preset handler
-  const handleQuickScorePreset = useCallback((percentage: number) => {
-    if (viewMode === "student" && activeSubmissionId) {
-      const newDraft: GradeDraft = {};
-      Object.keys(gradeDraft).forEach(questionId => {
-        const question = questionsById.get(questionId);
-        const maxPoints = question?.points ?? 0;
-        newDraft[questionId] = {
-          ...gradeDraft[questionId],
-          score: Math.round(maxPoints * percentage / 100),
-        };
-      });
-      setGradeDraft(newDraft);
-    } else if (viewMode === "question" && activeQuestionId) {
-      const question = questionsById.get(activeQuestionId);
-      const maxPoints = question?.points ?? 0;
-      handleBulkScoreChange(Math.round(maxPoints * percentage / 100));
-    }
-  }, [viewMode, activeSubmissionId, activeQuestionId, gradeDraft, questionsById, handleBulkScoreChange]);
-
-  // Get progress bar color class
-  const getProgressColorClass = (percentage: number) => {
-    if (percentage < 25) return styles.low;
-    if (percentage < 50) return styles.medium;
-    if (percentage < 75) return styles.good;
-    return styles.complete;
-  };
-
   if (homeworkQuery.isLoading || questionsQuery.isLoading || summariesQuery.isLoading) {
     return (
-      <div className={styles.container} dir={direction}>
-        <div className={styles.loading}>{t("builder.grade.loading")}</div>
+      <div className={shell.workspace} dir={direction}>
+        <div className={shell.state} role="status">{t("builder.grade.loading")}</div>
       </div>
     );
   }
 
-  if (!homeworkQuery.data) {
+  const missingSet = (homeworkQuery.error as { status?: number } | null)?.status === 404;
+  if (!missingSet && (homeworkQuery.isError || questionsQuery.isError || summariesQuery.isError)) {
+    return <div className={shell.workspace} dir={direction}><section className={shell.state} role="alert">
+      <h2>{direction === "rtl" ? "לא ניתן לטעון את מסך הבדיקה" : "The grading workspace could not load"}</h2>
+      <button type="button" className={shell.retry} onClick={() => { void homeworkQuery.refetch(); void questionsQuery.refetch(); void summariesQuery.refetch(); }}>{direction === "rtl" ? "ניסיון נוסף" : "Try again"}</button>
+    </section></div>;
+  }
+  if (!homeworkQuery.data || missingSet) {
     return (
-      <div className={styles.container} dir={direction}>
-        <div className={styles.errorState}>
+      <div className={shell.workspace} dir={direction}>
+        <div className={shell.state} role="alert">
           <h2>{t("builder.grade.notFound.title")}</h2>
-          <Link href="/homework/builder" className={styles.backLink}>
+          <Link href="/homework/builder">
             {t("builder.grade.notFound.back")}
           </Link>
         </div>
@@ -1447,1086 +869,99 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
   }
 
   return (
-    <div className={styles.container} dir={direction}>
-      <header className={styles.header}>
-        <div>
-          <Link href="/homework/builder" className={styles.backLink}>
-            {direction === "rtl" ? "→" : "←"} {t("builder.grade.back")}
-          </Link>
-          <h2>{homeworkQuery.data.title}</h2>
-          <p className={styles.subtitle}>{t("builder.grade.subtitle")}</p>
-        </div>
-        <div className={styles.headerMetrics}>
-          <span>{formatNumber(summaries.length)} {t("builder.grade.submissions")}</span>
-          <span>{formatNumber(gradedCount)} {t("builder.grade.graded")}</span>
-          {typeof averageScore === "number" && <span>{t("builder.grade.avgScore")}: {formatNumber(averageScore)}</span>}
-          <button
-            type="button"
-            className={styles.aiGradeButton}
-            onClick={() => {
-              console.log(`[AI Grading] 🎯 AI Grade button clicked - Opening dialog`);
-              setShowAIGradingDialog(true);
-            }}
-            disabled={aiGradingMutation.isPending || submittedCount === 0}
-            title="בדיקה אוטומטית באמצעות AI"
-          >
-            {aiGradingMutation.isPending ? (
-              <>
-                <span className={styles.aiSpinner} />
-                {aiGradingProgress ? `נשמרו ${aiGradingProgress.current} מתוך ${aiGradingProgress.total}` : "מכין לבדיקה..."}
-              </>
-            ) : (
-              <>✨ בדיקת AI</>
-            )}
-          </button>
-          <button
-            type="button"
-            className={styles.testAIButton}
-            onClick={() => setShowTestAIDialog(true)}
-            disabled={isTestingAI || aiGradingMutation.isPending || !canPreviewGrades || (questionsQuery.data ?? []).length === 0}
-            title="בדיקת AI - לא נשמר במסד הנתונים"
-          >
-            {isTestingAI ? (
-              <>
-                <span className={styles.aiSpinner} />
-                בודק...
-              </>
-            ) : (
-              <>🧪 Test AI</>
-            )}
-          </button>
-          <button
-            type="button"
-            className={styles.exportButton}
-            onClick={handleExportGrades}
-            disabled={isExporting || summaries.length === 0}
-          >
-            {isExporting ? "מייצא..." : "ייצא ציונים ל-Excel"}
-          </button>
-          <button
-            type="button"
-            className={styles.publishButton}
-            onClick={() => publishMutation.mutate()}
-            disabled={publishMutation.isPending}
-          >
-            {publishMutation.isPending ? t("builder.grade.publishing") : t("builder.grade.publishGrades")}
-          </button>
-        </div>
-      </header>
+    <div className={shell.workspace} dir={direction}>
+      <GradeWorkspaceHeader
+        homework={homeworkQuery.data}
+        hasUnsavedEdits={hasUnsavedEdits}
+        activeMode={gradeWorkspace === "insights" ? "insights" : viewMode}
+        onMode={mode => {
+          if (mode === "insights") { setGradeWorkspace("insights"); return; }
+          setGradeWorkspace("review");
+          setViewMode(mode);
+        }}
+        graded={gradedRecords.length} pending={submittedCount}
+        drafts={summaries.filter(item => item.status === "in_progress").length}
+        average={averageScore} maxPoints={totalPoints} questions={questionsQuery.data?.length ?? 0}
+        previewEnabled={!isTestingAI && canPreviewGrades && Boolean(questionsQuery.data?.length)}
+        gradingBusy={aiGradingMutation.isPending} progress={aiGradingProgress}
+        exporting={isExporting} publishing={publishMutation.isPending}
+        onExport={handleExportGrades} onPreview={() => setShowTestAIDialog(true)}
+        onGrade={() => setShowAIGradingDialog(true)} onPublish={() => publishMutation.mutate()}
+        onShortcuts={() => setShowKeyboardShortcuts(true)}
+      />
+      <div className={shell.body}>
+      {statusMessage && <div className={shell.notice} role="status"><Info size={17} aria-hidden="true"/>{statusMessage}<button type="button" aria-label={direction === "rtl" ? "סגירת ההודעה" : "Dismiss message"} onClick={() => setStatusMessage(null)}><X size={16}/></button></div>}
+      {gradeWorkspace === "review" && (<div className={shell.reviewLayout}>
+        <GradingRoster
+          view={viewMode}
+          submissions={filteredSummaries}
+          totalSubmissions={summaries.length}
+          totalPoints={totalPoints}
+          questions={filteredQuestions}
+          totalQuestions={questionsQuery.data?.length ?? 0}
+          questionSearch={questionSearch}
+          setQuestionSearch={setQuestionSearch}
+          questionStats={questionStats}
+          statsReady={Boolean(allSubmissionsQuery.data)}
+          studentSearch={searchQuery}
+          setStudentSearch={setSearchQuery}
+          filter={filterStatus}
+          setFilter={setFilterStatus}
+          sortField={sortField}
+          sortDirection={sortDirection}
+          setSort={(field, dir) => { setSortField(field); setSortDirection(dir); }}
+          activeSubmissionId={activeSubmissionId}
+          selectedStudentName={activeSubmissionSummary && getStudentDisplayName(activeSubmissionSummary, activeSubmissionSummary.studentId)}
+          activeQuestionId={activeQuestionId}
+          nextSubmittedId={nextUngradedId}
+          selectStudent={setActiveSubmissionId}
+          selectQuestion={setActiveQuestionId}
+        />
 
-      {statusMessage && <div className={styles.banner}>{statusMessage}</div>}
-      
-      {/* Debug indicator - remove after fixing */}
-      {process.env.NODE_ENV === 'development' && (
-        <div style={{ 
-          position: 'fixed', 
-          bottom: 10, 
-          right: 10, 
-          background: 'rgba(0,0,0,0.8)', 
-          color: 'white', 
-          padding: '10px', 
-          borderRadius: '5px',
-          fontSize: '12px',
-          zIndex: 9999,
-          fontFamily: 'monospace'
-        }}>
-          <div>AI Grading State:</div>
-          <div>Pending: {aiGradingMutation.isPending ? 'YES' : 'NO'}</div>
-          <div>Success: {aiGradingMutation.isSuccess ? 'YES' : 'NO'}</div>
-          <div>Error: {aiGradingMutation.isError ? 'YES' : 'NO'}</div>
-          {aiGradingMutation.error && (
-            <div style={{ color: 'red' }}>Error: {aiGradingMutation.error.message}</div>
-          )}
-        </div>
-      )}
-
-      {/* Progress Bar */}
-      <div className={styles.progressBarContainer}>
-        <div className={styles.progressBarLabel}>
-          {t("builder.grade.progress.label")}: {formatNumber(gradingProgress.graded)} / {formatNumber(gradingProgress.total)} ({Math.round(gradingProgress.percentage)}%)
-          {autoSaveStatus !== "idle" && (
-            <span className={`${styles.autoSaveIndicator} ${styles[autoSaveStatus]}`}>
-              <span className={`${styles.savingDot} ${styles[autoSaveStatus]}`} />
-              {autoSaveStatus === "saving" && t("builder.grade.submission.saving")}
-              {autoSaveStatus === "saved" && t("builder.grade.submission.saved")}
-              {autoSaveStatus === "unsaved" && "●"}
-            </span>
-          )}
-        </div>
-        <div className={styles.progressBarEnhanced}>
-          <div 
-            className={`${styles.progressBarFillEnhanced} ${getProgressColorClass(gradingProgress.percentage)}`}
-            style={{ width: `${gradingProgress.percentage}%` }}
-          />
-          <div className={styles.progressMilestones}>
-            <div className={styles.milestone} />
-            <div className={styles.milestone} />
-            <div className={styles.milestone} />
-          </div>
-        </div>
-      </div>
-
-      {/* View Mode Toggle */}
-      <div className={styles.viewModeToggle}>
-        <button
-          type="button"
-          className={viewMode === "student" ? `${styles.viewModeButton} ${styles.active}` : styles.viewModeButton}
-          onClick={() => setViewMode("student")}
-        >
-          {t("builder.grade.viewMode.student")}
-        </button>
-        <button
-          type="button"
-          className={viewMode === "question" ? `${styles.viewModeButton} ${styles.active}` : styles.viewModeButton}
-          onClick={() => setViewMode("question")}
-        >
-          {t("builder.grade.viewMode.question")}
-        </button>
-      </div>
-
-      <div className={styles.layout}>
-        <aside className={styles.sidebar}>
+        <section className={detailUi.panel} aria-label={direction === "rtl" ? "בדיקת התשובות" : "Answer review"}>
           {viewMode === "student" ? (
-            <>
-          <h3>{t("builder.grade.submissions")}</h3>
-          
-          {/* Filter & Sort Controls */}
-          <div className={styles.filterSortControls}>
-            <input
-              type="text"
-              className={styles.searchInput}
-              placeholder={t("builder.grade.filter.search")}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-            <div className={styles.filterChips}>
-              {(["all", "graded", "ungraded", "partial"] as FilterStatus[]).map((status) => (
-                <button
-                  key={status}
-                  type="button"
-                  className={`${styles.filterChip} ${filterStatus === status ? styles.active : ""}`}
-                  onClick={() => setFilterStatus(status)}
-                >
-                  {t(`builder.grade.filter.${status}`)}
-                </button>
-              ))}
-            </div>
-            <select
-              className={styles.sortDropdown}
-              value={`${sortField}-${sortDirection}`}
-              onChange={(e) => {
-                const [field, dir] = e.target.value.split("-") as [SortField, SortDirection];
-                setSortField(field);
-                setSortDirection(dir);
-              }}
-            >
-              <option value="name-asc">{t("builder.grade.sort.name")} ↑</option>
-              <option value="name-desc">{t("builder.grade.sort.name")} ↓</option>
-              <option value="score-desc">{t("builder.grade.sort.score")} ↓</option>
-              <option value="score-asc">{t("builder.grade.sort.score")} ↑</option>
-              <option value="status-asc">{t("builder.grade.sort.status")} ↑</option>
-              <option value="status-desc">{t("builder.grade.sort.status")} ↓</option>
-            </select>
-          </div>
-
-          {/* Next Ungraded Button */}
-          {nextUngradedId && (
-            <button
-              type="button"
-              className={styles.nextUngradedButton}
-              onClick={() => setActiveSubmissionId(nextUngradedId)}
-            >
-              {direction === "rtl" ? "←" : "→"} {t("builder.grade.filter.ungraded")}
-            </button>
-          )}
-          
-          <ul className={styles.summaryList}>
-            {filteredSummaries.map((summary) => (
-              <li key={summary.id}>
-                <button
-                  type="button"
-                  className={summary.id === activeSubmissionId ? `${styles.summaryButton} ${styles.active}` : styles.summaryButton}
-                  onClick={() => setActiveSubmissionId(summary.id)}
-                >
-                  <span className={styles.summaryPrimary}>
-                    {getStudentDisplayName(summary, summary.studentId)}
-                  </span>
-                  <StudentIdentifiers summary={summary} />
-                  <StatusBadge status={summary.status} t={t} />
-                  <span className={styles.summaryMeta}>
-                    {SCORE_FORMATTER.format(summary.overallScore)} נקודות
-                  </span>
-                  <span className={styles.summaryProgress}>{Math.round(summary.progress * 100)}%</span>
-                </button>
-              </li>
-            ))}
-            {filteredSummaries.length === 0 && (
-              <li className={styles.placeholder}>{t("builder.grade.empty.noSubmissions")}</li>
-            )}
-          </ul>
-            </>
-          ) : (
-            <>
-              <h3>{t("builder.grade.questions")}</h3>
-              <ul className={styles.summaryList}>
-                {questionsQuery.data?.map((question) => {
-                  const stats = questionStats.get(question.id);
-                  const isGraded = stats ? stats.gradedCount === stats.answeredCount && stats.answeredCount > 0 : false;
-                  const isPartiallyGraded = stats ? stats.gradedCount > 0 && stats.gradedCount < stats.answeredCount : false;
-                  const statusClass = isGraded ? styles.questionStatusGraded : isPartiallyGraded ? styles.questionStatusPartial : styles.questionStatusUngraded;
-                  const displayQuestion = getDisplayQuestion(question.id, questionViewStudentIds[0]) ?? question;
-                  const displayPrompt = displayQuestion.prompt || question.prompt;
-                  
-                  return (
-                    <li key={question.id}>
-                      <button
-                        type="button"
-                        className={question.id === activeQuestionId ? `${styles.summaryButton} ${styles.active}` : styles.summaryButton}
-                        onClick={() => setActiveQuestionId(question.id)}
-                      >
-                        <span className={styles.summaryPrimary}>
-                          {displayPrompt.length > 50 ? `${displayPrompt.substring(0, 50)}...` : displayPrompt}
-                        </span>
-                        <span className={styles.summaryMeta}>
-                          {stats?.answeredCount ?? 0} {t("builder.grade.answered")} · {t("builder.grade.avgScore")}: {SCORE_FORMATTER.format(stats?.averageScore ?? 0)}/{question.points ?? 0}
-                        </span>
-                        <span className={`${styles.summaryProgress} ${statusClass}`}>
-                          {stats?.gradedCount ?? 0}/{stats?.answeredCount ?? 0} {t("builder.grade.gradedCount")}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </>
-          )}
-        </aside>
-
-        <section className={styles.detailPane}>
-          {viewMode === "student" ? (
-            <div className={styles.detailInner}>
-              <header className={styles.detailHeader}>
-                <h3>סקירת סטודנטים</h3>
-                <p className={styles.detailMeta}>לחץ על סטודנט לפתיחת תצוגה מפורטת</p>
-              </header>
-              
-              <div className={styles.studentGridView}>
-                {filteredSummaries.map((summary) => (
-                  <button
-                    key={summary.id}
-                    type="button"
-                    className={`${styles.studentGridCard} ${summary.id === activeSubmissionId ? styles.active : ""}`}
-                    onClick={() => setActiveSubmissionId(summary.id)}
-                  >
-                    <div className={styles.studentGridHeader}>
-                      <div className={styles.studentGridName}>
-                        {getStudentDisplayName(summary, summary.studentId)}
-                      </div>
-                      <StudentIdentifiers summary={summary} />
-                    </div>
-                    <div className={styles.studentGridScore}>
-                      <span className={styles.scoreValue}>
-                        {SCORE_FORMATTER.format(summary.overallScore ?? 0)}
-                      </span>
-                      <span className={styles.scoreMax}>/ {totalPoints}</span>
-                    </div>
-                    <StatusBadge status={summary.status} t={t} />
-                  </button>
-                ))}
-              </div>
-
-              {/* Detailed view when student is selected */}
-              {activeSubmissionId && submission && (
-                <div className={styles.studentDetailedView}>
-                  <header className={styles.detailHeader}>
-                    <div>
-                      <h3>{t("builder.grade.submission.by", { studentId: getStudentDisplayName(activeSubmissionSummary, submission.studentId) })}</h3>
-                      <StudentIdentifiers summary={activeSubmissionSummary} />
-                      <p className={styles.detailMeta}>
-                        {t("builder.grade.submission.attempt", { number: submission.attemptNumber })} · {t("builder.grade.submission.status", { status: submission.status })}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className={styles.saveButton}
-                      onClick={() => gradeMutation.mutate()}
-                      disabled={gradeMutation.isPending}
-                    >
-                      {gradeMutation.isPending ? t("builder.grade.submission.saving") : t("builder.grade.submission.save")}
-                    </button>
-                  </header>
-
-                  <div className={styles.progressGrid}>
-                    {(progress ?? []).map((item) => {
-                      const question = getDisplayQuestion(item.questionId, submission.studentId);
-                      return (
-                        <div key={item.questionId} className={styles.progressCard}>
-                          <span className={styles.progressTitle}>{question?.prompt ?? item.questionId}</span>
-                          <span className={styles.progressStats}>
-                            {t("builder.grade.attempts")}: {item.attempts} · {t("builder.grade.score.label")}: {item.earnedScore ?? 0}/{question?.points ?? 0}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className={styles.questionsList}>
-                    {Object.entries(submission.answers).map(([questionId, answer]) => {
-                      const question = getDisplayQuestion(questionId, submission.studentId);
-                      const draft = gradeDraft[questionId];
-                      const sqlAnswer = answer as SqlAnswer;
-                      return (
-                        <article key={questionId} className={styles.questionCard}>
-                          <header>
-                            <h4>{question?.prompt ?? `Question ${questionId}`}</h4>
-                            <span className={styles.questionPoints}>{draft?.score ?? 0}/{question?.points ?? 0} נקודות</span>
-                          </header>
-                          <p className={styles.questionInstructions}>{question?.instructions}</p>
-                          <pre className={styles.sqlBlock}>{getAnswerText(sqlAnswer) || t("builder.grade.noResponse")}</pre>
-                          {sqlAnswer.resultPreview?.rows?.length ? (
-                            <div className={styles.resultPreview}>
-                              <strong>{t("builder.grade.resultPreview")}</strong>
-                              <table>
-                                <thead>
-                                  <tr>
-                                    {sqlAnswer.resultPreview.columns.map((column) => (
-                                      <th key={column}>{column}</th>
-                                    ))}
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {sqlAnswer.resultPreview.rows.slice(0, 3).map((row, rowIndex) => (
-                                    <tr key={rowIndex}>
-                                      {sqlAnswer.resultPreview!.columns.map((column) => (
-                                        <td key={column}>{String(row[column] ?? "")}</td>
-                                      ))}
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
-                          ) : null}
-
-                          <div className={styles.gradeControls}>
-                            <label className={draft?.aiSuggested ? styles.aiSuggestedField : ""}>
-                              {t("builder.grade.score.label")}
-                              {draft?.aiSuggested && <span className={styles.aiSuggestedBadge}>AI</span>}
-                              <input
-                                type="number"
-                                min={0}
-                                max={question?.points ?? 100}
-                                step={0.5}
-                                value={draft?.score ?? 0}
-                                onChange={(event) =>
-                                  setGradeDraft((prev) => ({
-                                    ...prev,
-                                    [questionId]: {
-                                      ...prev[questionId],
-                                      score: Number(event.target.value),
-                                      aiSuggested: false, // Clear AI flag when manually edited
-                                    },
-                                  }))
-                                }
-                              />
-                            </label>
-                            <div className={styles.notesFieldWithBank}>
-                              <label className={`${styles.notesField} ${draft?.aiSuggested ? styles.aiSuggestedField : ""}`}>
-                                {t("builder.grade.notes.label")}
-                                {draft?.aiSuggested && <span className={styles.aiSuggestedBadge}>AI</span>}
-                                <textarea
-                                  placeholder={t("builder.grade.notes.placeholder")}
-                                  value={draft?.instructorNotes ?? sqlAnswer.feedback?.instructorNotes ?? ""}
-                                  onChange={(event) =>
-                                    setGradeDraft((prev) => ({
-                                      ...prev,
-                                      [questionId]: {
-                                        ...prev[questionId],
-                                        aiSuggested: false, // Clear AI flag when manually edited
-                                        instructorNotes: event.target.value,
-                                      },
-                                    }))
-                                  }
-                                />
-                              </label>
-                              <CommentBankDropdown
-                                questionId={questionId}
-                                comments={commentBankQuery.data ?? []}
-                                onApply={(comment) => applyCommentFromBank(questionId, comment)}
-                                onSave={() => void saveCurrentCommentToBank(questionId)}
-                                onDelete={(commentId) => deleteCommentMutation.mutate(commentId)}
-                                isOpen={showCommentBank === questionId}
-                                onToggle={() => setShowCommentBank(showCommentBank === questionId ? null : questionId)}
-                                direction={direction}
-                              />
-                            </div>
-                          </div>
-                        </article>
-                      );
-                    })}
-
-                    <div className={styles.summaryBar}>
-                      <strong>{t("builder.grade.totalScore")}:</strong>
-                      <span>
-                        {SCORE_FORMATTER.format(
-                          Object.values(gradeDraft).reduce((sum, entry) => sum + (entry.score ?? 0), 0),
-                        )}
-                        /{totalPoints}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            !activeQuestionId ? (
-              <div className={styles.placeholder}>{t("builder.grade.question.select")}</div>
-            ) : (
-              <div className={styles.detailInner}>
-                {(() => {
-                  const baseQuestion = questionsById.get(activeQuestionId);
-                  const allSubmissions = allSubmissionsQuery.data ?? [];
-                  const questionCompletedSet = completedSubmissions.get(activeQuestionId) ?? new Set();
-                  const submissionsForQuestion = allSubmissions.filter(
-                    (s) => s.answers[activeQuestionId] as SqlAnswer | undefined && !questionCompletedSet.has(s.id)
-                  );
-                  const representativeSubmission = submissionsForQuestion[0]
-                    ?? allSubmissions.find((submission) => submission.answers[activeQuestionId] as SqlAnswer | undefined);
-                  const question = getDisplayQuestion(activeQuestionId, representativeSubmission?.studentId) ?? baseQuestion;
-                  const questionDraft = questionGradeDraft[activeQuestionId] ?? {};
-                  const stats = questionStats.get(activeQuestionId);
-
-                  return (
-                    <>
-                      <header className={styles.detailHeader}>
-                        <div>
-                          <h3>{question?.prompt ?? `Question ${activeQuestionId}`}</h3>
-                          <p className={styles.detailMeta}>
-                            {question?.points ?? 0} {t("builder.grade.question.points", { points: "" }).replace("{points} ", "")} · {submissionsForQuestion.length} {t("builder.grade.question.answered", { count: "" }).replace("{count} ", "")}
-                          </p>
-                          <p className={styles.questionInstructions}>{question?.instructions}</p>
-                        </div>
-                        <div className={styles.bulkControls}>
-                          <button
-                            type="button"
-                            className={styles.bulkButton}
-                            onClick={toggleAllStudents}
-                          >
-                            {selectedStudentIds.size === submissionsForQuestion.length ? t("builder.grade.question.deselectAll") : t("builder.grade.question.selectAll")}
-                          </button>
-                          <button
-                            type="button"
-                            className={styles.saveButton}
-                            onClick={() => gradeMutation.mutate()}
-                            disabled={gradeMutation.isPending}
-                          >
-                            {gradeMutation.isPending ? t("builder.grade.submission.saving") : `${t("builder.grade.submission.save")} (${selectedStudentIds.size || submissionsForQuestion.length})`}
-                          </button>
-                        </div>
-                      </header>
-
-                      {/* Bulk Grading Controls */}
-                      {selectedStudentIds.size > 0 && (
-                        <div className={styles.bulkGradingPanel}>
-                          <h4>{t("builder.grade.question.bulkEdit", { count: selectedStudentIds.size })}</h4>
-                          <div className={styles.bulkGradingControls}>
-                            <label>
-                              {t("builder.grade.question.bulkScore")}
-                              <input
-                                type="number"
-                                min={0}
-                                max={question?.points ?? 100}
-                                step={0.5}
-                                placeholder="Score"
-                                onChange={(e) => handleBulkScoreChange(Number(e.target.value))}
-                              />
-                              {/* Quick Score Presets */}
-                              <div className={styles.quickScorePresets}>
-                                <button
-                                  type="button"
-                                  className={`${styles.presetButton} ${styles.danger}`}
-                                  onClick={() => handleQuickScorePreset(0)}
-                                >
-                                  0%
-                                </button>
-                                <button
-                                  type="button"
-                                  className={`${styles.presetButton} ${styles.warning}`}
-                                  onClick={() => handleQuickScorePreset(50)}
-                                >
-                                  50%
-                                </button>
-                                <button
-                                  type="button"
-                                  className={styles.presetButton}
-                                  onClick={() => handleQuickScorePreset(75)}
-                                >
-                                  75%
-                                </button>
-                                <button
-                                  type="button"
-                                  className={`${styles.presetButton} ${styles.success}`}
-                                  onClick={() => handleQuickScorePreset(100)}
-                                >
-                                  100%
-                                </button>
-                              </div>
-                            </label>
-                            <label className={styles.notesField}>
-                              {t("builder.grade.question.bulkNotes")}
-                              <textarea
-                                placeholder={t("builder.grade.notes.placeholder")}
-                                onChange={(e) => handleBulkNotesChange(e.target.value)}
-                              />
-                            </label>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Student Submissions Grid */}
-                      <div className={styles.studentSubmissionsGrid}>
-                        {submissionsForQuestion.map((submission) => {
-                          const answer = submission.answers[activeQuestionId] as SqlAnswer;
-                          const draft = questionDraft[submission.id];
-                          const isSelected = selectedStudentIds.has(submission.id);
-                          const displayQuestion = getDisplayQuestion(activeQuestionId, submission.studentId) ?? question;
-                          
-                          return (
-                            <article key={submission.id} className={`${styles.studentSubmissionCard} ${isSelected ? styles.selected : ""}`}>
-                              <div className={styles.cardHeader}>
-                                <label className={styles.checkboxLabel}>
-                                  <input
-                                    type="checkbox"
-                                    checked={isSelected}
-                                    onChange={() => toggleStudentSelection(submission.id)}
-                                  />
-                                  <div className={styles.studentInfo}>
-                                    <strong>{getStudentDisplayName(summaries.find(s => s.id === submission.id), submission.studentId)}</strong>
-                                    <StudentIdentifiers summary={summaries.find(s => s.id === submission.id)} compact />
-                                  </div>
-                                </label>
-                                <div className={styles.cardHeaderActions}>
-                                  <span className={styles.cardStatus}>{submission.status}</span>
-                                  <button
-                                    type="button"
-                                    className={styles.doneButton}
-                                    onClick={() => handleMarkAsDone(submission.id)}
-                                    disabled={savingSubmissionId === submission.id}
-                                    title="שמור וסיים בדיקה"
-                                  >
-                                    {savingSubmissionId === submission.id ? (
-                                      <span className={styles.doneButtonSpinner} />
-                                    ) : (
-                                      "✓"
-                                    )}
-                                  </button>
-                                </div>
-                              </div>
-                              
-                              <div className={styles.cardContent}>
-                                {displayQuestion?.prompt && (
-                                  <div className={styles.studentQuestionText}>
-                                    <p className={styles.studentQuestionPrompt}>{displayQuestion.prompt}</p>
-                                    {displayQuestion.instructions && (
-                                      <p className={styles.questionInstructions}>{displayQuestion.instructions}</p>
-                                    )}
-                                  </div>
-                                )}
-                                <pre className={styles.sqlBlock}>{getAnswerText(answer) || t("builder.grade.noResponse")}</pre>
-                                
-                                {answer?.resultPreview?.rows?.length ? (
-                                  <div className={styles.resultPreview}>
-                                    <strong>{t("builder.grade.resultPreview")}</strong>
-                                    <table>
-                                      <thead>
-                                        <tr>
-                                          {answer.resultPreview.columns.map((column) => (
-                                            <th key={column}>{column}</th>
-                                          ))}
-                                        </tr>
-                                      </thead>
-                                      <tbody>
-                                        {answer.resultPreview.rows.slice(0, 3).map((row, rowIndex) => (
-                                          <tr key={rowIndex}>
-                                            {answer.resultPreview!.columns.map((column) => (
-                                              <td key={column}>{String(row[column] ?? "")}</td>
-                                            ))}
-                                          </tr>
-                                        ))}
-                                      </tbody>
-                                    </table>
-                                  </div>
-                                ) : null}
-
-                                {answer?.feedback?.autoNotes && (
-                                  <div className={styles.autoFeedback}>
-                                    <strong>{t("builder.grade.notes.autoFeedback")}:</strong> {answer.feedback.autoNotes}
-                                  </div>
-                                )}
-
-                                <div className={styles.cardGradeControls}>
-                                  <label className={draft?.aiSuggested || (answer?.feedback?.autoNotes && !answer?.feedback?.instructorNotes) ? styles.aiSuggestedField : ""}>
-                                    {t("builder.grade.score.label")}
-                                    {(draft?.aiSuggested || (answer?.feedback?.autoNotes && !answer?.feedback?.instructorNotes)) && <span className={styles.aiSuggestedBadge}>AI</span>}
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      max={displayQuestion?.points ?? question?.points ?? 100}
-                                      step={0.5}
-                                      value={draft?.score ?? answer?.feedback?.score ?? 0}
-                                      onChange={(event) =>
-                                        setQuestionGradeDraft((prev) => ({
-                                          ...prev,
-                                          [activeQuestionId]: {
-                                            ...prev[activeQuestionId],
-                                            [submission.id]: {
-                                              ...prev[activeQuestionId]?.[submission.id],
-                                              score: Number(event.target.value),
-                                              aiSuggested: false, // Clear AI flag when manually edited
-                                            },
-                                          },
-                                        }))
-                                      }
-                                    />
-                                    <span className={styles.pointsLabel}>/ {displayQuestion?.points ?? question?.points ?? 0}</span>
-                                  </label>
-                                  <div className={styles.notesFieldWithBank}>
-                                    <label className={`${styles.notesField} ${draft?.aiSuggested ? styles.aiSuggestedField : ""}`}>
-                                      {t("builder.grade.notes.label")}
-                                      {draft?.aiSuggested && <span className={styles.aiSuggestedBadge}>AI</span>}
-                                      <textarea
-                                        placeholder={t("builder.grade.notes.placeholder")}
-                                        value={draft?.instructorNotes ?? answer?.feedback?.instructorNotes ?? ""}
-                                        onChange={(event) =>
-                                          setQuestionGradeDraft((prev) => ({
-                                            ...prev,
-                                            [activeQuestionId]: {
-                                              ...prev[activeQuestionId],
-                                              [submission.id]: {
-                                                ...prev[activeQuestionId]?.[submission.id],
-                                                instructorNotes: event.target.value,
-                                                aiSuggested: false, // Clear AI flag when manually edited
-                                              },
-                                            },
-                                          }))
-                                        }
-                                      />
-                                    </label>
-                                    <CommentBankDropdown
-                                      questionId={activeQuestionId}
-                                      comments={commentBankQuery.data ?? []}
-                                      onApply={(comment) => applyCommentFromBank(activeQuestionId, comment, submission.id)}
-                                      onSave={() => void saveCurrentCommentToBank(activeQuestionId, submission.id)}
-                                      onDelete={(commentId) => deleteCommentMutation.mutate(commentId)}
-                                      isOpen={showCommentBank === `${activeQuestionId}-${submission.id}`}
-                                      onToggle={() => setShowCommentBank(
-                                        showCommentBank === `${activeQuestionId}-${submission.id}` ? null : `${activeQuestionId}-${submission.id}`
-                                      )}
-                                      direction={direction}
-                                    />
-                                  </div>
-                                </div>
-
-                                <div className={styles.cardMeta}>
-                                  <span>{t("builder.grade.attempts")}: {answer?.executionCount ?? 0}</span>
-                                  {answer?.lastExecutedAt && (
-                                    <span>{t("builder.grade.lastExecuted")}: {new Date(answer.lastExecutedAt).toLocaleString()}</span>
-                                  )}
-                                </div>
-                              </div>
-                            </article>
-                          );
-                        })}
-                      </div>
-                    </>
-                  );
-                })()}
-              </div>
-            )
-          )}
+            activeSubmissionId && submission ? <StudentDetail key={submission.id} submission={submission} summary={activeSubmissionSummary}
+              order={homeworkQuery.data.questionOrder?.length ? homeworkQuery.data.questionOrder : (questionsQuery.data ?? []).map(q => q.id)}
+              total={totalPoints} algebra={homeworkQuery.data.homeworkType === "relational_algebra"} getQuestion={getDisplayQuestion}
+              draft={edits[submission.id] ?? {}} bank={renderCommentBank} saving={gradeMutation.isPending} saveStatus={saveStateFor(submission.id)} onSave={saveVisible}
+              onChange={(id, patch) => updateAnswers([submission], id, patch)}/>
+              : <p className={detailUi.empty}>{submissionQuery.isLoading ? t("builder.grade.loading") : t("builder.grade.empty.noSubmissions")}</p>
+          ) : activeQuestionId && questionsById.has(activeQuestionId) ? (
+            allSubmissionsQuery.isLoading ? <p className={detailUi.empty}>{t("builder.grade.loading")}</p> :
+            <QuestionDetail key={activeQuestionId} question={questionsById.get(activeQuestionId)!}
+              submissions={editableQueue} focusedId={focusedAnswer?.id} onFocusStudent={setQuestionAnswerId}
+              summaries={new Map(summaries.map(item => [item.id, item]))} selected={new Set(selectedQueue.map(item => item.id))} toggle={toggleStudentSelection}
+              toggleAll={toggleAllStudents} onBulkScore={score => updateAnswers(selectedQueue, activeQuestionId, { score }, true)}
+              onBulkNotes={instructorNotes => updateAnswers(selectedQueue, activeQuestionId, { instructorNotes }, true)}
+              onPreset={pct => updateAnswers(selectedQueue, activeQuestionId, { score: Math.round((questionsById.get(activeQuestionId)?.points ?? 0) * pct / 100) }, true)}
+              bulkCount={bulkRequests.length} onDone={handleMarkAsDone} savingId={savingSubmissionId} algebra={homeworkQuery.data.homeworkType === "relational_algebra"}
+              getQuestion={getDisplayQuestion} draft={Object.fromEntries(editableQueue.flatMap(item => edits[item.id]?.[activeQuestionId] ? [[item.id, edits[item.id][activeQuestionId]]] : []))}
+              bank={renderCommentBank} saving={gradeMutation.isPending} saveStatus={saveStateFor(focusedAnswer?.id, activeQuestionId)} onSave={saveVisible}
+              onChange={(id, patch) => { const item = editableQueue.find(s => s.id === id); if (item) updateAnswers([item], activeQuestionId, patch); }}/>
+          ) : <p className={detailUi.empty}>{t("builder.grade.question.select")}</p>}
         </section>
 
-        <aside className={styles.analyticsPane}>
-          {viewMode === "student" ? (
-            <>
-          <h3>סטטיסטיקות כלליות</h3>
-          <div className={styles.studentStatistics}>
-            {(() => {
-              const scores = summaries.map(s => s.overallScore ?? 0);
-              const totalStudents = scores.length;
-              const average = totalStudents > 0 
-                ? scores.reduce((sum, score) => sum + score, 0) / totalStudents 
-                : 0;
-              const variance = totalStudents > 0
-                ? scores.reduce((sum, score) => sum + Math.pow(score - average, 2), 0) / totalStudents
-                : 0;
-              const stdDev = Math.sqrt(variance);
-              
-              return (
-                <>
-                  <div className={styles.analyticsMetric}>
-                    <span className={styles.metricLabel}>סה&quot;כ סטודנטים:</span>
-                    <span className={styles.metricValue}>{totalStudents}</span>
-                  </div>
-                  <div className={styles.analyticsMetric}>
-                    <span className={styles.metricLabel}>ממוצע כללי:</span>
-                    <span className={styles.metricValue}>
-                      {SCORE_FORMATTER.format(average)} / {totalPoints}
-                    </span>
-                  </div>
-                  <div className={styles.analyticsMetric}>
-                    <span className={styles.metricLabel}>סטיית תקן:</span>
-                    <span className={styles.metricValue}>
-                      {SCORE_FORMATTER.format(stdDev)}
-                    </span>
-                  </div>
-                  <div className={styles.analyticsMetric}>
-                    <span className={styles.metricLabel}>ציון מקסימלי:</span>
-                    <span className={styles.metricValue}>
-                      {SCORE_FORMATTER.format(Math.max(...scores, 0))}
-                    </span>
-                  </div>
-                  <div className={styles.analyticsMetric}>
-                    <span className={styles.metricLabel}>ציון מינימלי:</span>
-                    <span className={styles.metricValue}>
-                      {totalStudents > 0 ? SCORE_FORMATTER.format(Math.min(...scores)) : 0}
-                    </span>
-                  </div>
-                </>
-              );
-            })()}
-          </div>
-            </>
-          ) : (
-            (() => {
-              const question = questionsById.get(activeQuestionId);
-              const stats = questionStats.get(activeQuestionId);
-              const allSubmissions = allSubmissionsQuery.data ?? [];
-              const submissionsForQuestion = allSubmissions.filter(
-                (s) => s.answers[activeQuestionId] as SqlAnswer | undefined
-              );
-              const questionAnalyticsStats = questionAnalyticsStatsQuery.data?.[0];
-
-              // Calculate score distribution
-              const scoreDistribution = submissionsForQuestion.reduce((acc, submission) => {
-                const answer = submission.answers[activeQuestionId] as SqlAnswer | undefined;
-                const score = answer?.feedback?.score ?? 0;
-                const percentage = question ? Math.round((score / question.points) * 100 / 10) * 10 : 0;
-                acc[percentage] = (acc[percentage] || 0) + 1;
-                return acc;
-              }, {} as Record<number, number>);
-
-              return (
-                <>
-                  <h3>{t("builder.grade.analytics.question.title")}</h3>
-                  {stats && (
-                    <div className={styles.questionAnalytics}>
-                      <div className={styles.analyticsMetric}>
-                        <span className={styles.metricLabel}>{t("builder.grade.analytics.studentsAnswered")}:</span>
-                        <span className={styles.metricValue}>{stats.answeredCount}</span>
-                      </div>
-                      <div className={styles.analyticsMetric}>
-                        <span className={styles.metricLabel}>{t("builder.grade.analytics.averageScore")}:</span>
-                        <span className={styles.metricValue}>
-                          {SCORE_FORMATTER.format(stats.averageScore)} / {stats.totalPoints}
-                        </span>
-                      </div>
-                      <div className={styles.analyticsMetric}>
-                        <span className={styles.metricLabel}>{t("builder.grade.analytics.graded")}:</span>
-                        <span className={styles.metricValue}>{stats.gradedCount} / {stats.answeredCount}</span>
-                      </div>
-                      
-                      <div className={styles.scoreDistribution}>
-                        <h4>{t("builder.grade.analytics.scoreDistribution")}</h4>
-                        <div className={styles.distributionBars}>
-                          {Object.entries(scoreDistribution)
-                            .sort(([a], [b]) => Number(a) - Number(b))
-                            .map(([percentage, count]) => (
-                              <div key={percentage} className={styles.distributionBar}>
-                                <div className={styles.barLabel}>{percentage}%</div>
-                                <div className={styles.barContainer}>
-                                  <div
-                                    className={styles.barFill}
-                                    style={{
-                                      height: `${(count / submissionsForQuestion.length) * 100}%`,
-                                    }}
-                                  />
-                                </div>
-                                <div className={styles.barCount}>{count}</div>
-                              </div>
-                            ))}
-                        </div>
-                      </div>
-
-                      <div className={styles.averageAttempts}>
-                        <h4>{t("builder.grade.analytics.averageAttempts")}</h4>
-                        <span className={styles.metricValue}>
-                          {submissionsForQuestion.length > 0
-                            ? (
-                                submissionsForQuestion.reduce((sum, s) => {
-                                  const answer = s.answers[activeQuestionId] as SqlAnswer | undefined;
-                                  return sum + (answer?.executionCount ?? 0);
-                                }, 0) / submissionsForQuestion.length
-                              ).toFixed(1)
-                            : 0}
-                        </span>
-                      </div>
-
-                      <div className={styles.averageAttempts}>
-                        <h4>{t("builder.grade.analytics.showAnswer.title")}</h4>
-                        <span className={styles.metricValue}>
-                          {t("builder.grade.analytics.showAnswer.avgClicks", {
-                            value: (questionAnalyticsStats?.averageShowAnswerClicks ?? 0).toFixed(1),
-                          })}
-                        </span>
-                        <span className={styles.metricValue}>
-                          {t("builder.grade.analytics.showAnswer.totalClicks", {
-                            value: questionAnalyticsStats?.totalShowAnswerClicks ?? 0,
-                          })}
-                        </span>
-                        <span className={styles.metricValue}>
-                          {t("builder.grade.analytics.showAnswer.avgTime", {
-                            value:
-                              questionAnalyticsStats?.averageTimeToFirstShowAnswer == null
-                                ? "—"
-                                : formatNumber(questionAnalyticsStats.averageTimeToFirstShowAnswer),
-                          })}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </>
-              );
-            })()
-          )}
-        </aside>
-      </div>
-
-      {/* Keyboard Shortcuts Help */}
-      {showKeyboardShortcuts && (
-        <div className={styles.keyboardShortcuts}>
-          <span><kbd>Ctrl</kbd>+<kbd>S</kbd> {t("builder.grade.keyboard.save")}</span>
-          <span><kbd>←</kbd>/<kbd>→</kbd> {t("builder.grade.keyboard.prev")}/{t("builder.grade.keyboard.next")}</span>
-          <span><kbd>?</kbd> {t("builder.grade.keyboard.shortcuts")}</span>
-          <span><kbd>Esc</kbd> סגירה</span>
-        </div>
+      </div>)}
+      {gradeWorkspace === "insights" && (
+        <GradingInsights setId={setId} questions={questionsQuery.data ?? []} summaries={summaries} />
       )}
-
-      {/* AI Grading Instructions Dialog */}
+      {showKeyboardShortcuts && <GradingShortcuts onClose={() => setShowKeyboardShortcuts(false)} />}
       {showAIGradingDialog && (
-        <div className={styles.aiGradingDialogOverlay} onClick={(e) => e.target === e.currentTarget && setShowAIGradingDialog(false)}>
-          <div className={styles.aiGradingDialog}>
-            <div className={styles.aiGradingDialogHeader}>
-              <h3>הנחיות בדיקת AI</h3>
-              <button
-                type="button"
-                className={styles.aiGradingDialogClose}
-                onClick={() => setShowAIGradingDialog(false)}
-              >
-                ×
-              </button>
-            </div>
-            <div className={styles.aiGradingDialogContent}>
-              <p className={styles.aiGradingDialogDescription}>
-                מיכאל יבדוק {submittedCount} הגשות שהוגשו וממתינות לציון. לאחר בדיקת כל התשובות בהגשה, הציון שלה יישמר מיד. השאירו את הדף פתוח עד לסיום.
-                <br /><br />
-                הוסף הנחיות נוספות להערכת AI (אופציונלי). ההנחיות יופיעו בכל השאלות ונוסף להנחיות הקיימות של כל שאלה.
-              </p>
-              <label className={styles.aiGradingDialogLabel}>
-                הנחיות נוספות להערכה (אופציונלי)
-                <textarea
-                  className={styles.aiGradingDialogTextarea}
-                  value={aiGradingInstructions}
-                  onChange={(e) => setAIGradingInstructions(e.target.value)}
-                  placeholder="לדוגמה: הקפד על תשובות מפורטות, שים לב לניקוד תקין..."
-                  rows={6}
-                  dir="rtl"
-                />
-              </label>
-            </div>
-            <div className={styles.aiGradingDialogActions}>
-              <button
-                type="button"
-                className={styles.aiGradingDialogCancel}
-                onClick={() => {
-                  setShowAIGradingDialog(false);
-                }}
-              >
-                ביטול
-              </button>
-              <button
-                type="button"
-                className={styles.aiGradingDialogStart}
-                onClick={() => {
-                  setShowAIGradingDialog(false);
-                  aiGradingMutation.mutate(aiGradingInstructions.trim() || undefined);
-                }}
-              >
-                התחל בדיקת AI
-              </button>
-            </div>
-          </div>
-        </div>
+        <MichaelApplyDialog count={submittedCount} instructions={aiGradingInstructions} onInstructions={setAIGradingInstructions}
+          busy={aiGradingMutation.isPending} onClose={() => setShowAIGradingDialog(false)}
+          onApply={() => {
+            setShowAIGradingDialog(false);
+            aiGradingMutation.mutate(aiGradingInstructions.trim() || undefined);
+          }} />
       )}
-
-      {/* Test AI Dialog */}
       {showTestAIDialog && (
-        <div className={styles.testAIDialogOverlay} onClick={(e) => e.target === e.currentTarget && setShowTestAIDialog(false)}>
-          <div className={styles.testAIDialog}>
-            <div className={styles.testAIDialogHeader}>
-              <h3>בדיקת AI - לא נשמר במסד הנתונים</h3>
-              <button
-                type="button"
-                className={styles.testAIDialogClose}
-                onClick={() => {
-                  setShowTestAIDialog(false);
-                  setTestAIResults(null);
-                  setSelectedTestQuestionId(null);
-                }}
-              >
-                ×
-              </button>
-            </div>
-            <div className={styles.testAIDialogContent}>
-              {!testAIResults ? (
-                <>
-                  <p className={styles.testAIDialogDescription}>
-                    בחרו שאלה לתצוגה מקדימה של עד שלוש תשובות. תחילה ייבחרו תשובות מהגשות הממתינות לציון, ובמידת הצורך גם מהגשות שכבר נבדקו. הניקוד והמשוב יוצגו כאן בלבד.
-                  </p>
-                  <label className={styles.aiGradingDialogLabel}>
-                    הנחיות נוספות להערכה (אופציונלי)
-                    <textarea
-                      className={styles.aiGradingDialogTextarea}
-                      value={aiGradingInstructions}
-                      onChange={(event) => setAIGradingInstructions(event.target.value)}
-                      rows={3}
-                      dir="rtl"
-                    />
-                  </label>
-                  {isTestingAI && (
-                    <div className={styles.testAILoading}>
-                      <span className={styles.aiSpinner} />
-                      בודק תשובות...
-                    </div>
-                  )}
-                  <div className={styles.testAIQuestionList}>
-                    {(questionsQuery.data ?? []).map((question) => (
-                      <button
-                        key={question.id}
-                        type="button"
-                        className={`${styles.testAIQuestionButton} ${selectedTestQuestionId === question.id ? styles.active : ''}`}
-                        onClick={() => {
-                          setSelectedTestQuestionId(question.id);
-                          testAIMutation.mutate(question.id);
-                        }}
-                        disabled={isTestingAI}
-                      >
-                        <div className={styles.testAIQuestionTitle}>
-                          {question.prompt.length > 80 ? `${question.prompt.substring(0, 80)}...` : question.prompt}
-                        </div>
-                        <div className={styles.testAIQuestionMeta}>
-                          {question.points ?? 0} נקודות
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <div className={styles.testAIResults}>
-                  <div className={styles.testAIQuestionHeader}>
-                    <h4>{testAIResults.questionPrompt}</h4>
-                  </div>
-                  {isTestingAI ? (
-                    <div className={styles.testAILoading}>
-                      <span className={styles.aiSpinner} />
-                      בודק תשובות...
-                    </div>
-                  ) : (
-                    <>
-                      <div className={styles.testAIResultsSummary}>
-                        סה&quot;כ {testAIResults.results.length} תשובות נבדקו
-                      </div>
-                      <div className={styles.testAIResultsList}>
-                        {testAIResults.results.map((result) => (
-                          <div key={result.submissionId} className={styles.testAIResultItem}>
-                            <div className={styles.testAIResultHeader}>
-                              <div className={styles.testAIResultStudent}>
-                                <strong>{result.studentName || result.studentEmail || result.studentId}</strong>
-                                {result.studentIdNumber && (
-                                  <span className={styles.testAIResultIdNumber}>ת.ז: {result.studentIdNumber}</span>
-                                )}
-                                {result.studentEmail && (
-                                  <span className={styles.testAIResultIdNumber}>{result.studentEmail}</span>
-                                )}
-                              </div>
-                              <div className={styles.testAIResultScore}>
-                                {result.result.score} / {questionsQuery.data?.find(q => q.id === testAIResults.questionId)?.points ?? 0}
-                              </div>
-                            </div>
-                            <div dir="auto" style={{ whiteSpace: "pre-wrap" }}>
-                              <strong>{result.questionPrompt}</strong>
-                              <p>{result.questionInstructions}</p>
-                            </div>
-                            <div className={styles.testAIResultSQL}>
-                              <strong>SQL:</strong>
-                              <pre>{result.sql}</pre>
-                            </div>
-                            <div className={styles.testAIResultComment}>
-                              <strong>הערת AI:</strong>
-                              <p>{result.result.comment}</p>
-                            </div>
-                            <div className={styles.testAIResultBreakdown}>
-                              <span>נכונות שאילתה: {result.result.breakdown.queryCorrectness}%</span>
-                              <span>נכונות תוצאות: {result.result.breakdown.outputCorrectness}%</span>
-                              <span>רמת ביטחון: {result.result.confidence}%</span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                      {testAIResults.errors && testAIResults.errors.length > 0 && (
-                        <div className={styles.testAIErrors}>
-                          <strong>שגיאות:</strong>
-                          <ul>
-                            {testAIResults.errors.map((error, index) => (
-                              <li key={index}>{error}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                      <div className={styles.testAIResultsActions}>
-                        <button
-                          type="button"
-                          className={styles.testAIResultsBackButton}
-                          onClick={() => {
-                            setTestAIResults(null);
-                            setSelectedTestQuestionId(null);
-                          }}
-                        >
-                          חזור לבחירת שאלה
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-            {!testAIResults && (
-              <div className={styles.testAIDialogActions}>
-                <button
-                  type="button"
-                  className={styles.testAIDialogCancel}
-                  onClick={() => {
-                    setShowTestAIDialog(false);
-                    setTestAIResults(null);
-                    setSelectedTestQuestionId(null);
-                  }}
-                >
-                  ביטול
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
+        <MichaelPreviewDialog questions={questionsQuery.data ?? []} instructions={aiGradingInstructions}
+          onInstructions={setAIGradingInstructions} selectedId={selectedTestQuestionId} onSelect={setSelectedTestQuestionId}
+          onRun={id => { setSelectedTestQuestionId(id); testAIMutation.mutate(id); }}
+          busy={isTestingAI} results={testAIResults} error={testAIMutation.error?.message} onClose={closePreview}
+          onBack={() => { setTestAIResults(null); testAIMutation.reset(); }} />
       )}
+      </div>
     </div>
   );
 }

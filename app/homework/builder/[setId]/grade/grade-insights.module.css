@@ -1,0 +1,459 @@
+.insights,
+.dialog {
+  --ink: #172d30;
+  --muted: #536b6d;
+  --line: #d5e3e1;
+  --teal: #09645f;
+  color: var(--ink);
+  font-family: inherit;
+}
+.insights {
+  display: grid;
+  gap: 1.2rem;
+  min-width: 0;
+}
+.insightsHead,
+.dialogHead,
+.dialogFoot,
+.answerCard header,
+.resultsTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.insightsHead h2,
+.dialogHead h2,
+.panel h3 {
+  margin: 0;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+.insightsHead h2,
+.dialogHead h2 {
+  font-size: clamp(1.25rem, 3vw, 1.6rem);
+}
+.insightsHead p,
+.panel > p,
+.dialogBody > p {
+  color: var(--muted);
+  margin: 0.35rem 0 0;
+  line-height: 1.6;
+}
+.scope,
+.instructions {
+  display: grid;
+  gap: 0.45rem;
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 650;
+  min-width: 0;
+}
+.scope select,
+.instructions textarea {
+  appearance: auto;
+  border: 1px solid #9cb9b5;
+  border-radius: 0.55rem;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 450;
+  padding: 0.55rem 0.75rem;
+  min-height: 42px;
+  max-width: 100%;
+}
+.scope select {
+  text-overflow: ellipsis;
+}
+.insightsHead .scope {
+  max-width: min(330px, 48%);
+}
+.instructions textarea {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  min-height: 5.5rem;
+  line-height: 1.5;
+}
+.metricStrip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 0.9rem;
+}
+.metricStrip > div {
+  padding: 1rem 1.2rem;
+  display: grid;
+  gap: 0.4rem;
+}
+.metricStrip > div + div {
+  border-inline-start: 1px solid var(--line);
+}
+.metricStrip span,
+.resultsTitle span {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.metricStrip strong {
+  color: var(--teal);
+  font-size: clamp(1.4rem, 2.4vw, 1.85rem);
+  font-variant-numeric: tabular-nums;
+  justify-self: start;
+  line-height: 1.2;
+}
+.insightsGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 1rem;
+}
+.panel {
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  background: #fff;
+  padding: clamp(1rem, 2vw, 1.5rem);
+  min-width: 0;
+}
+.panel h3 {
+  font-size: 1.1rem;
+}
+.panel > p {
+  font-size: 0.86rem;
+}
+.histogram {
+  list-style: none;
+  margin: 1.2rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+.histogram li {
+  display: grid;
+  grid-template-columns: 5.25rem 1fr 2.1rem;
+  align-items: center;
+  gap: 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+.histogram bdi,
+.histogram strong {
+  font-size: 0.82rem;
+}
+.histogram strong {
+  justify-self: end;
+}
+.track {
+  height: 0.7rem;
+  overflow: hidden;
+  border-radius: 0.3rem;
+  background: #e7f1ef;
+}
+.track i {
+  height: 100%;
+  min-width: 0;
+  display: block;
+  background: #238478;
+  border-radius: inherit;
+}
+.activityList {
+  margin: 0.55rem 0 0;
+}
+.activityList > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.8rem;
+  padding: 0.63rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.activityList > div:last-child {
+  border: 0;
+}
+.activityList dt {
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+.activityList dd {
+  margin: 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.activityDetails {
+  margin-top: 0.75rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+}
+.activityDetails summary,
+.evidence summary {
+  cursor: pointer;
+  color: var(--teal);
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+.tableWrap {
+  width: 100%;
+  overflow-x: auto;
+  margin-top: 0.8rem;
+}
+.questionTable {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 18rem;
+}
+.questionTable th,
+.questionTable td {
+  padding: 0.65rem 0.55rem;
+  text-align: start;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+.questionTable thead th {
+  color: var(--muted);
+  background: #f2f7f6;
+  font-size: 0.8rem;
+}
+.questionTable tbody td {
+  font-variant-numeric: tabular-nums;
+}
+.questionTable tr[data-selected] {
+  background: #eff8f6;
+}
+.textButton {
+  color: var(--teal);
+  font: inherit;
+  font-weight: 650;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  padding: 0.3rem 0;
+  text-align: start;
+}
+.textButton:hover {
+  text-decoration: underline;
+}
+.dialog {
+  padding: 0;
+  width: min(39rem, calc(100% - 2rem));
+  max-width: none;
+  max-height: min(88dvh, 54rem);
+  margin: auto;
+  border: 1px solid #c6d9d5;
+  border-radius: 1rem;
+  background: white;
+  box-shadow: 0 1.5rem 6rem #102c3442;
+}
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.dialog::backdrop {
+  background: rgb(13 39 44 / 0.51);
+}
+.dialogHead,
+.dialogFoot {
+  flex-shrink: 0;
+  padding: 1.05rem 1.35rem;
+}
+.dialogHead {
+  border-bottom: 1px solid var(--line);
+}
+.dialogFoot {
+  justify-content: end;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.dialogHead h2 {
+  font-size: 1.2rem;
+}
+.dialogBody {
+  padding: 1.2rem 1.35rem;
+  display: grid;
+  gap: 1rem;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  text-align: start;
+}
+.dialogBody > p {
+  margin: 0;
+}
+.iconButton,
+.primary,
+.secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.55rem;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.iconButton {
+  flex-shrink: 0;
+  width: 2.65rem;
+  height: 2.65rem;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  background: white;
+}
+.primary,
+.secondary {
+  min-height: 44px;
+  padding: 0.65rem 1.1rem;
+}
+.primary {
+  color: white;
+  background: var(--teal);
+  border: 1px solid var(--teal);
+}
+.secondary {
+  background: white;
+  border: 1px solid #a7bdb9;
+  color: var(--ink);
+}
+.primary:hover {
+  background: #064f48;
+}
+.secondary:hover,
+.iconButton:hover {
+  background: #eef6f4;
+}
+.primary:disabled,
+.secondary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.applyCount {
+  display: flex;
+  align-items: baseline;
+  gap: 0.7rem;
+  background: #ecf6f3;
+  border-radius: 0.7rem;
+  padding: 1rem;
+  color: var(--teal);
+  font-weight: 650;
+}
+.applyCount strong {
+  font-size: 1.7rem;
+  line-height: 1;
+}
+.notice,
+.problem {
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.5rem;
+  background: #eff7f4;
+}
+.dialogBody .problem {
+  color: #922c2c;
+  background: #fff1ee;
+}
+.resultsTitle {
+  flex-wrap: wrap;
+}
+.answerCard {
+  padding: 1rem;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  min-width: 0;
+}
+.answerCard header > div {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.answerCard small {
+  color: var(--muted);
+  margin-top: 0.15rem;
+}
+.scorePill {
+  color: var(--teal);
+  background: #e7f5ef;
+  padding: 0.3rem 0.65rem;
+  border-radius: 0.45rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.answerCard p {
+  margin: 0.8rem 0;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.evidence {
+  border-top: 1px solid var(--line);
+  margin-top: 0.65rem;
+  padding-top: 0.65rem;
+}
+.evidence summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+}
+.evidence summary::-webkit-details-marker {
+  display: none;
+}
+.evidence[open] summary svg {
+  transform: rotate(180deg);
+}
+.evidence h4 {
+  margin: 0.8rem 0 0.3rem;
+  font-weight: 650;
+  font-size: 0.85rem;
+}
+.evidence p {
+  margin-top: 0;
+  font-size: 0.9rem;
+}
+.evidence pre {
+  margin: 0;
+  padding: 0.8rem;
+  background: #f1f6f5;
+  border-radius: 0.45rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+  color: #203a3d;
+}
+.dialog :focus-visible,
+.insights :focus-visible {
+  outline: 3px solid #0c746b;
+  outline-offset: 3px;
+}
+@media (max-width: 660px) {
+  .insightsGrid {
+    grid-template-columns: 1fr;
+  }
+  .insightsHead {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .insightsHead .scope {
+    max-width: none;
+  }
+  .metricStrip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .metricStrip > div {
+    padding: 0.85rem;
+  }
+  .metricStrip > div:nth-child(3) {
+    border-inline-start: 0;
+  }
+  .metricStrip > div:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+  .dialog {
+    max-height: 92dvh;
+    width: calc(100% - 1rem);
+  }
+  .dialogHead,
+  .dialogFoot,
+  .dialogBody {
+    padding: 0.85rem 1rem;
+  }
+}

@@ -7,7 +7,7 @@
 }
 
 .container[data-hide-sidebar="true"] {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .sidebar {
@@ -215,3 +215,5 @@
     flex-wrap: wrap;
   }
 }
+
+.container[data-hide-sidebar="true"] > .content { padding: 0; }
