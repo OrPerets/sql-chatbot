@@ -126,4 +126,4 @@
 .saveActions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .state { font-size: .78rem; color: var(--dim); }
 .state[data-warning="true"], .draftNote { color: #81510f; }
-.draftNote { border-inline-start: 3px solid #bb831c; padding: 8px 10px; background: #fcf8ee; margin-top: 14px !important; }
+.draftNote { padding: 8px 10px; border-radius: 5px; background: #fcf8ee; margin-top: 14px !important; }
