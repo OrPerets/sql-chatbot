@@ -6,6 +6,7 @@ const inter = localFont({
   src: "../fonts/NotoSansHebrew-Regular.ttf",
   display: "swap",
   fallback: ["system-ui", "arial"],
+  variable: "--font-app-text",
 });
 
 export const metadata = {
@@ -68,7 +69,7 @@ export default async function RootLayout({ children }) {
         <link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png" />
         <meta name="theme-color" content="#2a8ad8" />
       </head>
-      <body className={inter.className}>
+      <body className={`${inter.className} ${inter.variable}`}>
         {children}
         {/* <img className="logo" src="/bot.png" alt="Mik Logo" style={{width: "120px", height: "120px"}}/> */}
         

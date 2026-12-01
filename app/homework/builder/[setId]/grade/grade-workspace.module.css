@@ -9,10 +9,11 @@
   width: 100%;
   background: #f4f7f6;
   color: var(--grade-ink);
-  font-family: "Arial Hebrew", Arial, system-ui, sans-serif;
+  font-family: var(--font-primary);
   text-align: start;
   font-variant-numeric: tabular-nums;
 }
+.workspace[dir="rtl"] {font-family: var(--font-app-text, var(--font-primary));}
 .workspace *, .workspace *::before, .workspace *::after {box-sizing: border-box;}
 .workspace :where(button,input,textarea,select) {font: inherit;}
 .workspace :where(button,a,input,textarea,select,summary):focus-visible {outline: 3px solid #188f80; outline-offset: 3px;}
