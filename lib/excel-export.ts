@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { deductionComment } from "./grading-feedback";
 import type { Question, Submission, SubmissionSummary } from "@/app/homework/types";
 
 interface StudentData {
@@ -24,17 +25,6 @@ const formatScoreCell = (score: number | undefined) => {
 const formatReportScore = (score: number | undefined, maxScore: number) => {
   if (typeof score !== "number") return "לא נבדק";
   return `${score}/${maxScore}`;
-};
-
-const buildStudentReportLine = (questionIndex: number, question: Question, submission: Submission) => {
-  const answer = submission.answers?.[question.id];
-  const score = answer?.feedback?.score;
-  const maxScore = question.points;
-  const instructorNotes = answer?.feedback?.instructorNotes?.trim() ?? "";
-  const fullCredit = typeof score === "number" && score >= maxScore;
-  const feedbackSuffix = instructorNotes && !fullCredit ? ` - ${instructorNotes}` : "";
-
-  return `שאלה ${questionIndex + 1} (${formatReportScore(score, maxScore)})${feedbackSuffix}`;
 };
 
 export function buildHomeworkGradesWorkbook({
@@ -73,10 +63,12 @@ export function buildHomeworkGradesWorkbook({
 
     const row: (string | number)[] = [studentIdNumber, studentName, email];
 
-    questions.forEach((question) => {
-      const answer = submission.answers?.[question.id];
-      row.push(formatScoreCell(answer?.feedback?.score));
-      row.push(answer?.feedback?.instructorNotes ?? "");
+    const reportLines = questions.map((question, index) => {
+      const feedback = submission.answers?.[question.id]?.feedback;
+      const score = feedback?.score;
+      const notes = deductionComment(feedback, question.points);
+      row.push(formatScoreCell(score), notes);
+      return `שאלה ${index + 1} (${formatReportScore(score, question.points)})${notes ? " - " + notes : ""}`;
     });
 
     const totalScore =
@@ -85,7 +77,7 @@ export function buildHomeworkGradesWorkbook({
         : questions.reduce((sum, question) => sum + (submission.answers?.[question.id]?.feedback?.score ?? 0), 0);
 
     row.push(totalScore);
-    row.push(questions.map((question, index) => buildStudentReportLine(index, question, submission)).join("\n///\n"));
+    row.push(reportLines.join("\n///\n"));
     return row;
   });
 

@@ -48,7 +48,7 @@ export async function POST(request: Request) {
     for (let start = 0; start < inputs.length; start += 5) {
       results.push(...await Promise.all(inputs.slice(start, start + 5).map(input => evaluateAnswer(input))));
     }
-    const { answers, overallScore } = makeGradedAnswers(submission, results);
+    const { answers, overallScore } = makeGradedAnswers(submission, results, inputs);
     if (!await saveMichaelGradeIfSubmitted(submission, answers, overallScore)) {
       return NextResponse.json({ error: "The submission changed during evaluation. Refresh and review it." }, { status: 409 });
     }

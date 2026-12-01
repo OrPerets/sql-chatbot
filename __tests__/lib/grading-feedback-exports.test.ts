@@ -1,0 +1,47 @@
+/** @jest-environment node */
+import * as XLSX from "xlsx";
+import { launch } from "puppeteer-core";
+import { buildHomeworkGradesWorkbook } from "@/lib/excel-export";
+import { generateSubmissionPdfWithFeedback } from "@/lib/submission-pdf";
+import type { HomeworkSet, Question, Submission } from "@/app/homework/types";
+
+jest.mock("puppeteer-core", () => ({ launch: jest.fn() }));
+
+const marks = [10, 7.5, 0, undefined, 11, 8];
+const questions = marks.map((_, i) => ({ id: `q${i}`, prompt: `Question ${i + 1}`, points: 10 } as Question));
+const notes = ["Full-credit praise", "Check the salary conversion", "Missing join condition", "Unscored note", "Bonus note", "Original full-credit praise"];
+const submission = {
+  id: "s", studentId: "student", status: "graded", overallScore: 36.5,
+  answers: Object.fromEntries(questions.map((q, i) => [q.id, {
+    sql: "SELECT salary FROM employees",
+    feedback: {
+      questionId: q.id, score: marks[i], instructorNotes: notes[i], rubricBreakdown: [],
+      ...(i === 5 && { michaelEvaluation: { score: 10, comment: notes[i], confidence: 99, queryCorrectness: 100, outputCorrectness: 100 } }),
+    },
+  }])),
+} as Submission;
+
+it("exports comments only for deductions in both Excel comment fields and the student report", () => {
+  const workbook = buildHomeworkGradesWorkbook({ homeworkTitle: "Homework", questions, submissions: [submission] });
+  const [, row] = XLSX.utils.sheet_to_json<(number | string)[]>(workbook.Sheets[workbook.SheetNames[0]], { header: 1 });
+  expect(row.slice(3, 15)).toEqual([10, "", 7.5, notes[1], 0, notes[2], "", "", 11, "", 8, ""]);
+  expect(row.at(-1)).toContain(`7.5/10) - ${notes[1]}`);
+  expect(row.at(-1)).toContain(`0/10) - ${notes[2]}`);
+  for (const index of [0, 3, 4, 5]) expect(row.at(-1)).not.toContain(notes[index]);
+});
+
+it("keeps all awarded scores in the graded PDF and includes only comments for deducted points", async () => {
+  const setContent = jest.fn();
+  jest.mocked(launch).mockResolvedValue({
+    newPage: async () => ({ setContent, pdf: async () => Buffer.from("PDF") }),
+    close: async () => undefined,
+  } as unknown as Awaited<ReturnType<typeof launch>>);
+  await generateSubmissionPdfWithFeedback({ homework: { title: "Homework" } as HomeworkSet, submission, questions });
+  const html: string = setContent.mock.calls[0][0];
+  expect(html).toContain("10/10");
+  expect(html).toContain("7.5/10");
+  expect(html).toContain("0/10");
+  expect(html).toContain(notes[1]);
+  expect(html).toContain(notes[2]);
+  for (const index of [0, 3, 4, 5]) expect(html).not.toContain(notes[index]);
+});

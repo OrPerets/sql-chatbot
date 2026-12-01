@@ -99,3 +99,17 @@ it("calls apply only from explicit confirmation and disables it with zero eligib
   fireEvent.click(screen.getByRole("button", { name: "Grade and save" }));
   expect(onApply).toHaveBeenCalledTimes(1);
 });
+
+it("shows only deductions in a preview using the selected question's own fractional maximum", () => {
+  const values = [[2.5,"Unneeded praise"], [2.25,"Missing a filter"]] as const;
+  const results = {
+    success:true, questionId:"q2", questionPrompt:"Question two",
+    results: values.map(([score,comment],i) => ({submissionId:String(i),studentId:String(i),sql:"SELECT 1",questionPrompt:"Question two",questionInstructions:"Answer",
+      result:{score,comment,confidence:95,breakdown:{queryCorrectness:90,outputCorrectness:90}}})),
+  };
+  render(<MichaelPreviewDialog questions={[q,{...q,id:"q2",prompt:"Question two",points:2.5}]} instructions="" onInstructions={jest.fn()} selectedId="q1"
+    onSelect={jest.fn()} onRun={jest.fn()} busy={false} results={results} onBack={jest.fn()} onClose={jest.fn()}/>);
+  expect(screen.queryByText("Unneeded praise")).not.toBeInTheDocument();
+  expect(screen.getByText("Missing a filter")).toBeVisible();
+  expect(screen.getByText("2.5 / 2.5")).toBeVisible();
+});

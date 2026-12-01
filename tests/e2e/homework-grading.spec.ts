@@ -78,8 +78,8 @@ test("navigates grading views, secondary actions and a read-only Michael preview
   const question = dialog.getByRole("combobox", { name: "Question to preview" });
   await question.selectOption("q2");
   await dialog.getByRole("button", { name: "Run preview" }).click();
-  await expect(dialog.getByText("Correct country filter.")).toBeVisible();
   await dialog.getByText("Question, answer and scoring details").click();
+  await expect(dialog.getByText("Correct country filter.")).toHaveCount(0);
   await expect(dialog.getByText("Return cities in Japan.")).toBeVisible();
   await dialog.getByRole("button", { name: "Choose another question" }).click();
   await expect(question).toBeVisible();

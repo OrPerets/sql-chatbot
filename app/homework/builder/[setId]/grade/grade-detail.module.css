@@ -61,6 +61,8 @@
 .noAnswer, .empty { color: var(--dim); padding: 16px 18px; }
 .empty { padding: 30px 26px; }
 .disclosure, .bulk { margin: 8px 0 0; }
+.modelScore { margin-top: 8px; padding: 6px 1px; color: var(--dim); font-size: .84rem; }
+.modelScore bdi { margin-inline-start: 8px; }
 .disclosure summary, .bulk summary { color: #385c54; font-size: .84rem; font-weight: 600; padding: 6px 1px; }
 .disclosure small, .bulk small { margin-inline-start: 10px; font-weight: 450; color: var(--dim); display: inline-block; }
 .disclosureBody { padding: 6px 12px 14px; border-inline-start: 2px solid var(--stroke); margin: 2px 4px 8px; }

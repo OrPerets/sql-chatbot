@@ -47,3 +47,26 @@ it("retains an explicit reversion to the old grade while the intermediate award 
   const remaining = removeSavedEdits(reverted, [inFlight]);
   expect(prepareGradeRequest({...attempt,...inFlight.updates}, remaining[attempt.id], "q1")?.updates.answers.q1.feedback?.score).toBe(8);
 });
+
+it("does not convert a score-only change into an authored note, including when existing notes are absent", () => {
+  const own = editAnswers({}, [attempt], "q1", { score: 10 }, 10);
+  const feedback = prepareGradeRequest(attempt, own[attempt.id], "q1")!.updates.answers.q1.feedback!;
+  expect(feedback.instructorNotes).toBe("Earlier note");
+  expect(feedback).not.toHaveProperty("instructorNotesSource");
+  const missing = editAnswers({}, [attempt], "q2", { score: 10 }, 10);
+  expect(prepareGradeRequest(attempt, missing[attempt.id], "q2")!.updates.answers.q2.feedback).not.toHaveProperty("instructorNotes");
+});
+
+it("marks authored or explicitly adopted notes while preserving untouched automatic text", () => {
+  const answer = attempt.answers.q1;
+  const feedback = { ...answer.feedback!, score:10, instructorNotes:"Original", instructorNotesSource:"michael" as const };
+  const record = { ...attempt, answers:{...attempt.answers,q1:{...answer,feedback}} };
+  const scoreEdit = editAnswers({}, [record], "q1", {score:9.75}, 10);
+  expect(prepareGradeRequest(record,scoreEdit[record.id],"q1")!.updates.answers.q1.feedback?.instructorNotesSource).toBe("michael");
+  for (const instructorNotes of ["Original", "Instructor note"]) {
+    const noteEdit = editAnswers({}, [record], "q1", {instructorNotes}, 10);
+    const saved = prepareGradeRequest(record,noteEdit[record.id],"q1")!.updates.answers.q1.feedback!;
+    expect(saved.instructorNotesSource).toBe("instructor");
+    expect(saved.instructorNotes).toBe(instructorNotes);
+  }
+});

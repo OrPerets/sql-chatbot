@@ -1,6 +1,7 @@
-import type { HomeworkType, Question, SqlAnswer, Submission } from "../app/homework/types";
+import type { Feedback, HomeworkType, Question, SqlAnswer, Submission } from "../app/homework/types";
 import { getAnswerText, hasAnswerText } from "../app/homework/utils/answers";
 import type { AIGradingInput, AIGradingResult } from "./ai-grading";
+import { isMichaelNote, michaelGradingComment } from "./grading-feedback";
 import { enrichHomeworkOneGradingInput } from "./homework-one-grading";
 
 export function buildGradingInput(
@@ -28,10 +29,32 @@ export function buildGradingInput(
   return input;
 }
 
+export function makeMichaelFeedback(
+  previous: Feedback | undefined,
+  result: AIGradingResult,
+  maxPoints: number,
+  overwriteNotes = false,
+): Feedback {
+  const comment = michaelGradingComment(result.score, maxPoints, result.comment);
+  const keepInstructor = !overwriteNotes && previous && !isMichaelNote(previous)
+    && (previous.instructorNotesSource === "instructor" || Boolean(previous.instructorNotes?.trim()));
+  return {
+    ...previous,
+    questionId: result.questionId,
+    score: result.score,
+    instructorNotes: keepInstructor ? previous.instructorNotes : comment,
+    instructorNotesSource: keepInstructor ? "instructor" : "michael",
+    rubricBreakdown: result.rubricBreakdown ?? [],
+    michaelEvaluation: { score: result.score, comment, confidence: result.confidence, ...result.breakdown },
+  };
+}
+
 export function makeGradedAnswers(
   submission: Submission,
   results: AIGradingResult[],
+  inputs: Pick<AIGradingInput, "questionId" | "maxPoints">[],
 ): { answers: Submission["answers"]; overallScore: number } {
+  const maximums = new Map(inputs.map(input => [input.questionId, input.maxPoints]));
   const byId = new Map(results.map(result => [result.questionId, result]));
   const attempted = Object.entries(submission.answers).filter(([, answer]) => hasAnswerText(answer));
   if (byId.size !== results.length || results.length !== attempted.length) {
@@ -47,26 +70,12 @@ export function makeGradedAnswers(
     }
 
     const result = byId.get(questionId);
-    if (!result || !Number.isFinite(result.score) || result.score < 0 || !result.comment?.trim()) {
+    const maxPoints = maximums.get(questionId);
+    if (!result || maxPoints === undefined || !Number.isFinite(result.score) || result.score < 0 || result.score > maxPoints) {
       throw new Error("An answer is missing a valid evaluation.");
     }
     overallScore += result.score;
-    answers[questionId] = {
-      ...answer,
-      feedback: {
-        ...answer.feedback,
-        questionId,
-        score: result.score,
-        instructorNotes: answer.feedback?.instructorNotes?.trim() || result.comment,
-        rubricBreakdown: result.rubricBreakdown ?? [],
-        michaelEvaluation: {
-          score: result.score,
-          comment: result.comment,
-          confidence: result.confidence,
-          ...result.breakdown,
-        },
-      },
-    };
+    answers[questionId] = { ...answer, feedback: makeMichaelFeedback(answer.feedback, result, maxPoints) };
   }
   return { answers, overallScore };
 }

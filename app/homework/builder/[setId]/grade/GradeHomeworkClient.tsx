@@ -25,7 +25,7 @@ import { useHomeworkLocale } from "@/app/homework/context/HomeworkLocaleProvider
 import type { Question, Submission, SubmissionSummary, SqlAnswer } from "@/app/homework/types";
 import detailUi from "./grade-detail.module.css";
 import { QuestionDetail, StudentDetail } from "./GradeDetailWorkspace";
-import { editAnswers, prepareGradeRequest, removeSavedEdits, type GradeRequest, type AnswerEdit, type ReviewEdits } from "./grade-detail-edits";
+import { editAnswers, editableReviewNote, prepareGradeRequest, removeSavedEdits, type GradeRequest, type AnswerEdit, type ReviewEdits } from "./grade-detail-edits";
 import { GradingRoster } from "./GradingRoster";
 import { exportHomeworkGradesToExcel } from "@/lib/excel-export";
 import { getAnswerText, hasAnswerText } from "@/app/homework/utils/answers";
@@ -796,7 +796,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
       if (saveLock.current) return;
       const draft = edits[item.id]?.[questionId];
       const feedback = item.answers[questionId]?.feedback;
-      const comment = draft?.instructorNotes ?? feedback?.instructorNotes ?? "";
+      const comment = editableReviewNote(feedback, draft, questionsById.get(questionId)?.points);
       if (!comment.trim()) { setStatusMessage(direction === "rtl" ? "אין הערה לשמירה" : "Enter a comment to save."); return; }
       try {
         const request = prepareGradeRequest(item, edits[item.id], questionId);

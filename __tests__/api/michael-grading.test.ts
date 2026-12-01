@@ -42,6 +42,52 @@ beforeEach(() => {
   jest.mocked(saveMichaelGradeIfSubmitted).mockResolvedValue(true);
 });
 
+const complete = {
+  questionId: "q", score: 10, comment: "", confidence: 99,
+  breakdown: { queryCorrectness: 100, outputCorrectness: 100 },
+};
+
+it("previews full credit without a generated comment or database writes", async () => {
+  jest.mocked(getSubmissionSummaries).mockResolvedValue([{ id: "s1", status: "submitted" } as SubmissionSummary]);
+  jest.mocked(evaluateAnswer).mockResolvedValue(complete);
+  const data = await (await preview(request({ questionId: "q" }))).json();
+  expect(data.results[0].result).toMatchObject({ score: 10, comment: "" });
+  expect(saveMichaelGradeIfSubmitted).not.toHaveBeenCalled();
+});
+
+it("saves full credit without copying Michael's old feedback and preserves authored notes", async () => {
+  for (const authored of [false, true]) {
+    const doc = submission();
+    doc.answers.q.feedback = {
+      questionId: "q", score: 7, instructorNotes: "Earlier note", rubricBreakdown: [],
+      ...(authored ? { instructorNotesSource: "instructor" as const } : {}),
+      michaelEvaluation: { score: 7, comment: "Earlier note", confidence: 90, queryCorrectness: 75, outputCorrectness: 80 },
+    };
+    jest.mocked(getSubmissionById).mockResolvedValue(doc);
+    jest.mocked(evaluateAnswer).mockResolvedValue(complete);
+    const response = await applyGrade(request({ submissionIds: ["s1"] }));
+    expect(response.status).toBe(200);
+    expect(saveMichaelGradeIfSubmitted).toHaveBeenLastCalledWith(doc, expect.objectContaining({
+      q: expect.objectContaining({ feedback: expect.objectContaining({
+        score: 10, instructorNotes: authored ? "Earlier note" : "",
+        instructorNotesSource: authored ? "instructor" : "michael",
+        michaelEvaluation: expect.objectContaining({ comment: "" }),
+      }) }),
+    }), 10);
+  }
+});
+
+it("refuses a blank deduction explanation before saving an evaluation", async () => {
+  jest.mocked(evaluateAnswer).mockResolvedValue({ ...complete, score: 8, comment: " " });
+  const logging = jest.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    expect((await applyGrade(request({ submissionIds: ["s1"] }))).status).toBe(500);
+    expect(saveMichaelGradeIfSubmitted).not.toHaveBeenCalled();
+  } finally {
+    logging.mockRestore();
+  }
+});
+
 it("requires a single ID and excludes drafts and already graded submissions", async () => {
   expect((await applyGrade(request({}))).status).toBe(400);
   expect((await applyGrade(request({ submissionIds: ["s1", "s2"] }))).status).toBe(400);
@@ -59,7 +105,7 @@ it("saves all attempted answers once and counts blank answers as zero", async ()
   expect(evaluateAnswer).toHaveBeenCalledWith(expect.objectContaining({ questionInstructions: expect.stringContaining("age < 29") }));
   expect(evaluateAnswer).toHaveBeenCalledWith(expect.objectContaining({ questionInstructions: expect.stringContaining("Extra") }));
   expect(saveMichaelGradeIfSubmitted).toHaveBeenCalledWith(submission(), expect.objectContaining({
-    q: expect.objectContaining({ feedback: expect.objectContaining({ score: 8, michaelEvaluation: expect.objectContaining({ confidence: 90 }) }) }),
+    q: expect.objectContaining({ feedback: expect.objectContaining({ score: 8, instructorNotesSource: "michael", instructorNotes: "משוב", michaelEvaluation: expect.objectContaining({ confidence: 90, comment: "משוב" }) }) }),
     blank: expect.objectContaining({ feedback: expect.objectContaining({ score: 0 }) }),
   }), 8);
   jest.mocked(saveMichaelGradeIfSubmitted).mockResolvedValue(false);

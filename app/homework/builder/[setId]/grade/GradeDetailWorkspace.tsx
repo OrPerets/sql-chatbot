@@ -5,9 +5,10 @@ import { useHomeworkLocale } from "@/app/homework/context/HomeworkLocaleProvider
 import type { Question, Submission, SubmissionSummary } from "@/app/homework/types";
 import { hasAnswerText } from "@/app/homework/utils/answers";
 import GradeAnswerEditor from "./GradeAnswerEditor";
+import type { AnswerEdit } from "./grade-detail-edits";
 import ui from "./grade-detail.module.css";
 
-interface Draft { score?: number; instructorNotes?: string; aiSuggested?: boolean }
+type Draft = Partial<AnswerEdit>;
 interface Props {
   algebra: boolean;
   getQuestion: (questionId: string, studentId?: string) => Question | undefined;
@@ -68,6 +69,7 @@ export function StudentDetail({ submission, summary, order, total, ...props }: P
     </div>
     {id && <GradeAnswerEditor key={id} question={question} title={question?.prompt || (he ? `שאלה ${ids.indexOf(id)+1}` : `Question ${ids.indexOf(id)+1}`)}
       answer={answer} algebra={props.algebra} score={draft?.score ?? answer?.feedback?.score ?? 0} notes={draft?.instructorNotes ?? answer?.feedback?.instructorNotes ?? ""}
+      notesSource={draft?.instructorNotesSource}
       readOnly={submission.status === "in_progress"} saveStatus={props.saveStatus} suggested={draft?.aiSuggested} onChange={update => props.onChange(id, update)} bank={props.bank(id)}
       actions={<button type="button" className={ui.primary} onClick={props.onSave} disabled={props.saving || (!hasEdits && submission.status === "graded")}>{t(props.saving ? "builder.grade.submission.saving" : "builder.grade.submission.save")}</button>} />}
   </div>;
@@ -123,6 +125,7 @@ export function QuestionDetail({ question, submissions, summaries, selected, tog
       <div className={ui.questionIdentity}><StudentIdentity summary={summaries.get(current.id)} fallback={current.studentId}/><span className={ui.count}>{t(current.status === "in_progress" ? "builder.grade.status.inProgress" : `builder.grade.status.${current.status}`)}</span></div>
       <GradeAnswerEditor key={current.id} title={he ? "נוסח השאלה להגשה זו" : "Question for this submission"} question={personalQuestion ?? question} answer={answer} algebra={props.algebra}
         score={draft?.score ?? answer?.feedback?.score ?? 0} notes={draft?.instructorNotes ?? answer?.feedback?.instructorNotes ?? ""}
+        notesSource={draft?.instructorNotesSource}
         saveStatus={props.saveStatus} suggested={draft?.aiSuggested} onChange={update => props.onChange(current.id, update)} bank={props.bank(question.id,current.id)}
         actions={<button type="button" className={ui.primary} disabled={props.saving || savingId === current.id} onClick={() => onDone(current.id)}>
           {savingId === current.id ? t("builder.grade.submission.saving") : he ? "שמירה וסיום בדיקת התשובה" : "Save and finish this answer"}

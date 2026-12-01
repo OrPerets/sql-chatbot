@@ -98,6 +98,7 @@ export interface Feedback {
   score: number;
   autoNotes?: string;
   instructorNotes?: string;
+  instructorNotesSource?: "instructor" | "michael";
   michaelEvaluation?: {
     score: number;
     comment: string;

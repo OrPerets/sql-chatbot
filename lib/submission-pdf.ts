@@ -1,5 +1,6 @@
 import type { HomeworkSet, Question, Submission } from "@/app/homework/types";
 import { getAnswerText } from "@/app/homework/utils/answers";
+import { deductionComment } from "./grading-feedback";
 
 // Use puppeteer-core for serverless environments, puppeteer for local development
 let puppeteer: any;
@@ -267,7 +268,7 @@ function generateHtmlWithFeedback(options: PdfOptions): string {
       const maxPoints = typeof question.points === "number" ? question.points : null;
       const scoreText =
         score !== null && maxPoints !== null ? `${score}/${maxPoints}` : score !== null ? `${score}` : "-";
-      const instructorNotes = feedback?.instructorNotes?.trim();
+      const instructorNotes = deductionComment(feedback, maxPoints);
       const notesHtml = instructorNotes
         ? `<div class="notes"><strong>הערות:</strong> ${escapeHtml(instructorNotes)}</div>`
         : "";
@@ -283,7 +284,7 @@ function generateHtmlWithFeedback(options: PdfOptions): string {
         </td>
         <td class="feedback-cell">
           <div class="score-line">ציון: ${escapeHtml(scoreText)}</div>
-          ${notesHtml || '<span class="no-feedback">-</span>'}
+          ${notesHtml}
         </td>
       </tr>
     `;
@@ -436,11 +437,6 @@ function generateHtmlWithFeedback(options: PdfOptions): string {
       color: #374151;
       margin-bottom: 4px;
       line-height: 1.3;
-    }
-
-    .no-feedback {
-      color: #9ca3af;
-      font-style: italic;
     }
 
     .total-grade {

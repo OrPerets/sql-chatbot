@@ -47,6 +47,7 @@ it("preserves the configured arbitrary criterion IDs and explains the rendered q
   mockCreate.mockResolvedValueOnce(respond(fullCredit));
   await expect(evaluateAnswer(input)).resolves.toMatchObject({
     score: 10,
+    comment: "",
     rubricBreakdown: [{ criterionId: "r-a", earned: 8 }, { criterionId: "r-b", earned: 2 }],
   });
   const request = mockCreate.mock.calls[0][0];
@@ -68,7 +69,7 @@ it("accepts a genuine zero supported by a complete evaluation", async () => {
 it.each([
   { correctnessPoints: undefined }, { correctnessPoints: null }, { correctnessPoints: "8" }, { correctnessPoints: -1 },
   { confidence: undefined }, { confidence: 101 }, { queryCorrectness: -1 }, { outputCorrectness: undefined },
-  { comment: " " }, { correctnessPoints: 9, stylePoints: 1 }, { stylePoints: 3, correctnessPoints: 7 },
+  { comment: " ", correctnessPoints: 7 }, { correctnessPoints: 9, stylePoints: 1 }, { stylePoints: 3, correctnessPoints: 7 },
   { stylePoints: undefined }, { confidence: 0.98 },
 ])("requires complete, bounded, reconciled awards: %j", async overrides => {
   mockCreate.mockResolvedValueOnce(respond({ ...fullCredit, ...overrides }));
@@ -110,6 +111,7 @@ it("does not replace a different weighting with an 80/20 rubric", async () => {
     ],
   });
   expect(generic.rubricBreakdown).toBeUndefined();
+  expect(generic.comment).toBe("");
   const request = mockCreate.mock.calls[0][0];
   expect(request.messages[1].content).toContain('"weight":60');
   expect(request.response_format.json_schema.schema.required).not.toContain("correctnessPoints");
@@ -117,11 +119,23 @@ it("does not replace a different weighting with an 80/20 rubric", async () => {
 
 
 it("derives partial credit from the two validated awards", async () => {
-  mockCreate.mockResolvedValueOnce(respond({ ...fullCredit, correctnessPoints: 5.5, stylePoints: 1.5 }));
-  await expect(evaluateAnswer(input)).resolves.toMatchObject({ score: 7 });
+  const deficit = "חסר סינון לשנת הלידה שהוקצתה.";
+  mockCreate.mockResolvedValueOnce(respond({ ...fullCredit, correctnessPoints: 5.5, stylePoints: 1.5, comment: " " + deficit + " " }));
+  await expect(evaluateAnswer(input)).resolves.toMatchObject({ score: 7, comment: deficit });
 });
 
 it("requires the model total when the rubric is generic", async () => {
   mockCreate.mockResolvedValueOnce(respond({ ...fullCredit }));
   await expect(evaluateAnswer({ ...input, gradingProfile: undefined, rubricCriteria: [] })).rejects.toThrow("score");
+});
+
+it("accepts an empty full-credit comment for a calibrated question", async () => {
+  mockCreate.mockResolvedValueOnce(respond({ ...fullCredit, comment: "" }));
+  await expect(evaluateAnswer(input)).resolves.toMatchObject({ score: 10, comment: "" });
+});
+
+it("uses the actual maximum to suppress generated comments on full-credit algebra answers", async () => {
+  mockCreate.mockResolvedValueOnce(respond({ ...fullCredit, score: 4 }));
+  await expect(evaluateAnswer({ ...input, maxPoints: 4, gradingProfile: undefined, answerType: "relational_algebra" }))
+    .resolves.toMatchObject({ score: 4, comment: "" });
 });

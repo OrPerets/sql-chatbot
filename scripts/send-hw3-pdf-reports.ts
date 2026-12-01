@@ -4,7 +4,7 @@
  * The PDF includes:
  * - Total score (סה"כ ציון)
  * - Table of student answers (SQL queries)
- * - Comments/feedback for each question
+ * - Comments on questions with point deductions
  * 
  * Usage: 
  *   npx tsx scripts/send-hw3-pdf-reports.ts [options]
@@ -278,7 +278,7 @@ async function sendHw3PdfReports() {
         const emailSent = await sendEmail({
           to: user.email,
           subject: `${homeworkTitle} - דוח ציונים ומשוב - Michael SQL Assistant`,
-          text: `שלום${user.name ? ` ${user.name}` : ''},\n\nקיבלת את דוח הציונים והמשוב עבור ${homeworkTitle}.\n\nהקובץ המצורף כולל:\n- ציון סופי\n- טבלת תשובות\n- הערות ומשוב לכל שאלה\n\nתודה!`,
+          text: `שלום${user.name ? ` ${user.name}` : ''},\n\nקיבלת את דוח הציונים והמשוב עבור ${homeworkTitle}.\n\nהקובץ המצורף כולל:\n- ציון סופי\n- טבלת תשובות\n- משוב על שאלות שבהן הופחתו נקודות\n\nתודה!`,
           html: `
           <div dir="rtl" style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
             <h2 style="color: #10b981;">${homeworkTitle} - דוח ציונים ומשוב</h2>
@@ -288,7 +288,7 @@ async function sendHw3PdfReports() {
             <ul>
               <li>ציון סופי (סה"כ)</li>
               <li>טבלת תשובות (שאלות ותשובות SQL)</li>
-              <li>הערות ומשוב לכל שאלה</li>
+              <li>משוב על שאלות שבהן הופחתו נקודות</li>
             </ul>
             <p>תודה!</p>
             <hr style="margin: 20px 0; border: none; border-top: 1px solid #e2e8f0;">

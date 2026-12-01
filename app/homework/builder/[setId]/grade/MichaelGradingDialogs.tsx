@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 import { ChevronDown, X } from "lucide-react";
 import { useHomeworkLocale } from "@/app/homework/context/HomeworkLocaleProvider";
 import type { FeedbackEntry, Question } from "@/app/homework/types";
+import { hasPointDeduction } from "@/lib/grading-feedback";
 import s from "./grade-insights.module.css";
 
 export interface MichaelPreviewResponse {
@@ -187,7 +188,8 @@ export function MichaelPreviewDialog({
 }) {
   const { direction, formatNumber } = useHomeworkLocale();
   const en = direction === "ltr";
-  const question = questions.find((q) => q.id === (results?.questionId ?? selectedId)) ?? questions[0];
+  const questionId = results?.questionId ?? selectedId;
+  const question = questionId ? questions.find((q) => q.id === questionId) : questions[0];
   const format = (n: number) => formatNumber(n, { maximumFractionDigits: 2 });
   return (
     <GradingDialog
@@ -262,11 +264,11 @@ export function MichaelPreviewDialog({
                   </div>
                   <span className={s.scorePill}>
                     <bdi>
-                      {format(item.result.score)} / {format(question?.points ?? 0)}
+                      {format(item.result.score)}{question && ` / ${format(question.points)}`}
                     </bdi>
                   </span>
                 </header>
-                <p dir="auto">{item.result.comment}</p>
+                {hasPointDeduction(item.result.score, question?.points) && item.result.comment?.trim() && <p dir="auto">{item.result.comment}</p>}
                 <details className={s.evidence}>
                   <summary>
                     {en ? "Question, answer and scoring details" : "נוסח השאלה, התשובה ופרטי הניקוד"}
