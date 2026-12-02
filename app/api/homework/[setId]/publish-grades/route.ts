@@ -1,12 +1,20 @@
+import { gradingAccessError } from "@/lib/grading-access";
 import { NextResponse } from "next/server";
-import { publishGradesForSet } from "../../../_mock/homeworkStore";
+import { getSubmissionSummaries } from "@/lib/submissions";
 
 interface RouteParams {
   params: Promise<{ setId: string }>;
 }
 
-export async function POST(_request: Request, { params }: RouteParams) {
+export async function POST(request: Request, { params }: RouteParams) {
+  const denied = await gradingAccessError(request);
+  if (denied) return denied;
+
   const { setId } = await params;
-  const result = publishGradesForSet(setId);
-  return NextResponse.json(result);
+  const summaries = await getSubmissionSummaries(setId);
+  const finalizedCount = summaries.filter(submission => submission.status === "graded").length;
+  return NextResponse.json({
+    updated: 0, submissions: [], finalizedCount,
+    message: `${finalizedCount} submissions have finalized grades. Remaining reviews must be finalized individually.`,
+  });
 }

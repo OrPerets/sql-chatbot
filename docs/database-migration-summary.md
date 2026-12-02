@@ -164,10 +164,8 @@ The admin panel now works seamlessly with the database-backed APIs:
 1. **Environment Setup**
    ```bash
    # Create .env.local with database credentials
-   DB_USERNAME=sql-admin
-   DB_PASSWORD=SMff5PqhhoVbX6z7
    DB_NAME=experiment
-   MONGODB_URI=mongodb+srv://sql-admin:SMff5PqhhoVbX6z7@sqlmentor.ydqmecv.mongodb.net/?retryWrites=true&w=majority&appName=SQLMentor
+   MONGODB_URI=mongodb://127.0.0.1:27017
    ```
 
 2. **Install Dependencies**

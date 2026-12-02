@@ -8,17 +8,13 @@ import { GET, POST } from '@/app/api/users/route';
 
 const mockGetAllUsers = jest.fn();
 const mockCreateUser = jest.fn();
-const mockUpdatePassword = jest.fn();
-const mockGetUserByEmail = jest.fn();
+const mockSendLink = jest.fn();
+jest.mock('@/lib/account-setup-email', () => ({ sendAccountSetupLink: (...args: unknown[]) => mockSendLink(...args) }));
 const mockRequireAdmin = jest.fn();
 
 jest.mock('@/lib/users', () => ({
   getAllUsers: (...args: unknown[]) => mockGetAllUsers(...args),
   createUser: (...args: unknown[]) => mockCreateUser(...args),
-  updatePassword: (...args: unknown[]) => mockUpdatePassword(...args),
-  getUsersService: jest.fn(async () => ({
-    getUserByEmail: mockGetUserByEmail,
-  })),
 }));
 
 jest.mock('@/lib/admin-auth', () => {
@@ -54,7 +50,7 @@ describe('/api/users', () => {
 
   it('sanitizes admin user listing', async () => {
     mockGetAllUsers.mockResolvedValue([
-      { email: 'student@example.com', password: 'secret', firstName: 'Student' },
+      { email: 'student@example.com', password: 'secret', passwordHash: 'encoded', passwordSetup: { digest: 'example' }, firstName: 'Student' },
     ]);
     mockRequireAdmin.mockResolvedValue({ email: 'orperets11@gmail.com' });
 
@@ -105,40 +101,21 @@ describe('/api/users', () => {
     }));
   });
 
-  it('allows first-login password change only with the current default password', async () => {
-    mockGetUserByEmail.mockResolvedValue({ email: 'student@example.com', password: 'shenkar' });
-    mockUpdatePassword.mockResolvedValue({ modifiedCount: 1 });
-
-    const response = await POST(
-      request('http://localhost:3000/api/users', {
-        method: 'POST',
-        body: JSON.stringify({
-          email: 'student@example.com',
-          currentPassword: 'shenkar',
-          password: 'new-password',
-        }),
-      }),
-    );
-
-    expect(response.status).toBe(200);
-    expect(mockUpdatePassword).toHaveBeenCalledWith('student@example.com', 'new-password');
+  it('requires email proof for first login and rejects unauthenticated shared-password updates', async () => {
+    const response = await POST(request('http://localhost:3000/api/users', {
+      method: 'POST', body: JSON.stringify({ email: 'student@example.com', currentPassword: 'shenkar', password: 'new-password' }),
+    }));
+    expect(response.status).toBe(403);
+    expect(mockSendLink).not.toHaveBeenCalled();
   });
 
-  it('blocks anonymous arbitrary password changes', async () => {
-    mockGetUserByEmail.mockResolvedValue({ email: 'student@example.com', password: 'existing' });
-
-    const response = await POST(
-      request('http://localhost:3000/api/users', {
-        method: 'POST',
-        body: JSON.stringify({
-          email: 'student@example.com',
-          currentPassword: 'wrong',
-          password: 'new-password',
-        }),
-      }),
-    );
-
-    expect(response.status).toBe(403);
-    expect(mockUpdatePassword).not.toHaveBeenCalled();
+  it('sends individual links for authorized admin bulk requests and reports partial delivery', async () => {
+    mockRequireAdmin.mockResolvedValue({});
+    mockSendLink.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const response = await POST(request('http://localhost/api/users', { method: 'POST', body: JSON.stringify({
+      emails: ['a@example.edu', 'B@example.edu', 'a@example.edu'], action: 'send_setup_link',
+    }) }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ sent: 1, requested: 2 });
   });
 });

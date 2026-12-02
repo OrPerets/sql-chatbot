@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState, useEffect } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useRouter } from 'next/navigation'
 import { Lock, Loader, CheckCircle, XCircle } from 'lucide-react'
 import styles from './reset-password.module.css'
 
@@ -16,10 +16,9 @@ export default function ResetPasswordPage() {
   const [success, setSuccess] = useState(false)
   
   const router = useRouter()
-  const searchParams = useSearchParams()
 
   useEffect(() => {
-    const tokenParam = searchParams.get('token')
+    const tokenParam = new URLSearchParams(window.location.hash.slice(1)).get('token')
     if (tokenParam) {
       setToken(tokenParam)
       validateToken(tokenParam)
@@ -27,11 +26,13 @@ export default function ResetPasswordPage() {
       setError('קישור לא תקין')
       setIsValidating(false)
     }
-  }, [searchParams])
+  }, [])
 
   const validateToken = async (tokenToValidate: string) => {
     try {
-      const response = await fetch(`/api/auth/reset-password/validate?token=${tokenToValidate}`)
+      const response = await fetch('/api/auth/reset-password/validate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: tokenToValidate }),
+      })
       const data = await response.json()
       
       if (response.ok && data.valid) {
@@ -58,14 +59,8 @@ export default function ResetPasswordPage() {
       return
     }
 
-    if (newPassword.length < 6) {
-      setError('הסיסמה חייבת להכיל לפחות 6 תווים')
-      setIsLoading(false)
-      return
-    }
-
-    if (newPassword === 'shenkar') {
-      setError('לא ניתן להשתמש בסיסמה ברירת המחדל')
+    if (newPassword.length < 12 || newPassword.length > 256 || !newPassword.trim()) {
+      setError('יש לבחור סיסמה אישית באורך 12 עד 256 תווים')
       setIsLoading(false)
       return
     }
@@ -147,7 +142,7 @@ export default function ResetPasswordPage() {
       <div className={styles.card}>
         <h2>איפוס סיסמה</h2>
         <p style={{ textAlign: 'center', marginBottom: '20px', color: '#666' }}>
-          הזן סיסמה חדשה עבור {email}
+          בחרו סיסמה אישית באורך 12 עד 256 תווים עבור {email}
         </p>
         
         <form onSubmit={handleSubmit}>
@@ -161,6 +156,8 @@ export default function ResetPasswordPage() {
               placeholder="סיסמה חדשה"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
+              autoComplete="new-password"
+              minLength={12} maxLength={256}
               required
             />
           </div>
@@ -175,6 +172,8 @@ export default function ResetPasswordPage() {
               placeholder="אישור סיסמה"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
+              autoComplete="new-password"
+              minLength={12} maxLength={256}
               required
             />
           </div>

@@ -13,6 +13,7 @@ export type SessionPayload = {
   sub: string;
   email: string | null;
   role: SessionRole;
+  credentialVersion?: number;
   iat: number;
   exp: number;
 };
@@ -150,6 +151,7 @@ function decodePayload(payloadSegment: string): SessionPayload | null {
       sub: parsed.sub,
       email: normalizeEmail(parsed.email ?? null),
       role: normalizeRole(parsed.role),
+      credentialVersion: parsed.credentialVersion ?? 0,
       iat: parsed.iat,
       exp: parsed.exp,
     };
@@ -163,6 +165,7 @@ export async function createSessionToken(input: {
   email?: string | null;
   role?: string | null;
   ttlSeconds?: number;
+  credentialVersion?: number;
 }): Promise<string> {
   const secret = getSessionSecret();
   if (!secret) {
@@ -175,6 +178,7 @@ export async function createSessionToken(input: {
     sub: input.userId.trim(),
     email: normalizeEmail(input.email ?? null),
     role: normalizeRole(input.role ?? null),
+    credentialVersion: input.credentialVersion ?? 0,
     iat: now,
     exp: now + (input.ttlSeconds ?? SESSION_TTL_SECONDS),
   };
@@ -238,13 +242,15 @@ export async function resolveAuthenticatedSession(
 
   const { resolveLearnerIdentity } = await import("@/lib/learner-identity");
   const identity = await resolveLearnerIdentity(session.sub, `${context}.session`);
-  if (!identity.user) {
+  if (!identity.user || (identity.user.credentialVersion ?? 0) !== (session.credentialVersion ?? 0) ||
+      (typeof identity.user.password === "string" && ["shenkar", "default123"].includes(identity.user.password.trim().toLowerCase()))) {
     return null;
   }
 
+  const { password, passwordHash, passwordSetup, passwordLinkRequests, credentialVersion, ...user } = identity.user;
   return {
     session,
-    user: identity.user,
+    user,
     userId: identity.canonicalId,
   };
 }

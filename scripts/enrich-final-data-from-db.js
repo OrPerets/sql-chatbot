@@ -283,7 +283,7 @@ async function main() {
     coins,
     userPoints,
   ] = await Promise.all([
-    db.collection(COLLECTIONS.users).find({}, { projection: { password: 0 } }).toArray(),
+    db.collection(COLLECTIONS.users).find({}, { projection: { id: 1, studentIdNumber: 1, email: 1, name: 1, firstName: 1, lastName: 1 } }).toArray(),
     db.collection(COLLECTIONS.homeworkSets).findOne({ _id: new ObjectId(EXAM_PREP_SET_ID) }).catch(() => null),
     db.collection(COLLECTIONS.questions).find({ homeworkSetId: EXAM_PREP_SET_ID }).toArray(),
     db.collection(COLLECTIONS.submissions).find({

@@ -1,3 +1,4 @@
+import { gradingAccessError } from "@/lib/grading-access";
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase, COLLECTIONS } from '@/lib/database';
 import { generateHomeworkGradesExcelBuffer } from '@/lib/excel-export';
@@ -5,6 +6,9 @@ import { ObjectId } from 'mongodb';
 import type { Question, Submission, SubmissionSummary } from '@/app/homework/types';
 
 export async function POST(request: NextRequest) {
+  const denied = await gradingAccessError(request);
+  if (denied) return denied;
+
   try {
     const { homeworkTitle, questions, submissions, summaries, fileName } = await request.json();
 

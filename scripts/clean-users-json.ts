@@ -1,7 +1,7 @@
 #!/usr/bin/env ts-node
 
 import * as fs from 'fs';
-import * as path from 'path';
+import { selectRosterFields } from './roster-fields';
 
 /**
  * Clean up users_merged.json file:
@@ -12,7 +12,6 @@ import * as path from 'path';
 interface UserDocument {
   _id?: string;
   email: string;
-  password?: string;
   firstName?: string;
   lastName?: string;
   isFirst?: boolean;
@@ -46,7 +45,7 @@ async function cleanUsersJson(inputPath: string, outputPath?: string): Promise<v
     
     // Clean each user document
     const cleanedDocuments = data.documents.map(user => {
-      const cleanedUser = { ...user };
+      const cleanedUser: UserDocument = selectRosterFields(user);
       
       // Remove "class" key from all users
       if ('class' in cleanedUser) {
@@ -83,16 +82,6 @@ async function cleanUsersJson(inputPath: string, outputPath?: string): Promise<v
     console.log(`  - "_id" removed from Excel users: ${excelUsersCount} users`);
     console.log(`  - Original MongoDB users kept: ${data.documents.length - excelUsersCount} users`);
     console.log(`📁 Output saved to: ${finalOutputPath}`);
-    
-    // Show sample of cleaned users
-    console.log(`\n👤 Sample cleaned users:`);
-    cleanedDocuments.slice(0, 3).forEach((user, index) => {
-      console.log(`  User ${index + 1}:`);
-      Object.entries(user).forEach(([key, value]) => {
-        console.log(`    ${key}: ${value}`);
-      });
-      console.log('');
-    });
     
   } catch (error) {
     console.error('❌ Error cleaning users JSON:', error);

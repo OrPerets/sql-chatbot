@@ -1,3 +1,4 @@
+import { gradingAccessError } from "@/lib/grading-access";
 import { NextResponse } from "next/server";
 import { evaluateAnswer } from "@/lib/ai-grading";
 import { buildGradingInput } from "@/lib/grading-inputs";
@@ -18,6 +19,9 @@ function spreadAcrossDates(summaries: SubmissionSummary[], status: "submitted" |
 }
 
 export async function POST(request: Request) {
+  const denied = await gradingAccessError(request);
+  if (denied) return denied;
+
   try {
     const { homeworkSetId, questionId, additionalGradingInstructions } = await request.json();
     if (typeof homeworkSetId !== "string" || !homeworkSetId || typeof questionId !== "string" || !questionId ||

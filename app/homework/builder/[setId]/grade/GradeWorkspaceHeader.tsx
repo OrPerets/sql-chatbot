@@ -16,6 +16,7 @@ interface Props {
   onMode: (mode: Mode) => void;
   graded: number;
   pending: number;
+  aiEligible: number;
   drafts: number;
   average?: number;
   maxPoints: number;
@@ -33,8 +34,8 @@ interface Props {
 }
 
 const copy = {
-  he: { brand: "מיכאל", studio: "סביבת המרצה", admin: "לוח הניהול", assignments: "מטלות", workspace: "בדיקת הגשות", course: "קורס", due: "מועד הגשה", questions: "שאלות", preview: "תצוגה מקדימה עם מיכאל", grade: "בדיקת הגשות עם מיכאל", export: "ייצוא לאקסל", exporting: "מייצא…", more: "פעולות נוספות", publish: "פרסום ציונים", keys: "קיצורי מקלדת", progress: "התקדמות הבדיקה", reviewed: "הגשות שנבדקו", pending: "ממתינות לבדיקה", drafts: "טיוטות", average: "ציון ממוצע", student: "לפי סטודנט", question: "לפי שאלה", insights: "ניתוח ציונים", navigation: "תצוגת הבדיקה", grading: "בודק הגשות", nonePending: "כל ההגשות נבדקו", noSubmissions: "טרם הוגשו תשובות" },
-  en: { brand: "Michael", studio: "Instructor workspace", admin: "Admin dashboard", assignments: "Assignments", workspace: "Grading", course: "Course", due: "Due", questions: "questions", preview: "Preview with Michael", grade: "Grade with Michael", export: "Export to Excel", exporting: "Exporting…", more: "More actions", publish: "Publish grades", keys: "Keyboard shortcuts", progress: "Grading progress", reviewed: "submissions graded", pending: "Awaiting review", drafts: "Drafts", average: "Average grade", student: "By student", question: "By question", insights: "Grade insights", navigation: "Grading view", grading: "Grading submissions", nonePending: "All submissions graded", noSubmissions: "No submissions yet" },
+  he: { brand: "מיכאל", studio: "סביבת המרצה", admin: "לוח הניהול", assignments: "מטלות", workspace: "בדיקת הגשות", course: "קורס", due: "מועד הגשה", questions: "שאלות", preview: "תצוגה מקדימה עם מיכאל", grade: "בדיקת הגשות עם מיכאל", export: "ייצוא לאקסל", exporting: "מייצא…", more: "פעולות נוספות", publish: "בדיקת סטטוס הציונים", keys: "קיצורי מקלדת", progress: "התקדמות הבדיקה", reviewed: "הגשות שנבדקו", pending: "ממתינות לבדיקה", drafts: "טיוטות", average: "ציון ממוצע", student: "לפי סטודנט", question: "לפי שאלה", insights: "ניתוח ציונים", navigation: "תצוגת הבדיקה", grading: "בודק הגשות", nonePending: "כל ההגשות נבדקו", noSubmissions: "טרם הוגשו תשובות" },
+  en: { brand: "Michael", studio: "Instructor workspace", admin: "Admin dashboard", assignments: "Assignments", workspace: "Grading", course: "Course", due: "Due", questions: "questions", preview: "Preview with Michael", grade: "Grade with Michael", export: "Export to Excel", exporting: "Exporting…", more: "More actions", publish: "Check finalized grades", keys: "Keyboard shortcuts", progress: "Grading progress", reviewed: "submissions graded", pending: "Awaiting review", drafts: "Drafts", average: "Average grade", student: "By student", question: "By question", insights: "Grade insights", navigation: "Grading view", grading: "Grading submissions", nonePending: "All submissions graded", noSubmissions: "No submissions yet" },
 };
 
 export function GradeWorkspaceHeader(props: Props) {
@@ -94,8 +95,8 @@ export function GradeWorkspaceHeader(props: Props) {
             </div>
           </div>
           <div className={css.actions}>
-            {props.pending > 0 && <button type="button" className={css.primary} disabled={props.gradingBusy} onClick={e => { e.currentTarget.focus(); props.onGrade(); }}><ListChecks size={17}/>{text.grade} · {formatNumber(props.pending)}</button>}
-            <button ref={previewTrigger} type="button" className={props.pending ? css.secondary : css.primary} onClick={() => { previewTrigger.current?.focus(); props.onPreview(); }} disabled={!props.previewEnabled || props.gradingBusy}><Sparkles size={17} />{text.preview}</button>
+            {props.aiEligible > 0 && <button type="button" className={css.primary} disabled={props.gradingBusy} onClick={e => { e.currentTarget.focus(); props.onGrade(); }}><ListChecks size={17}/>{text.grade} · {formatNumber(props.aiEligible)}</button>}
+            <button ref={previewTrigger} type="button" className={props.aiEligible ? css.secondary : css.primary} onClick={() => { previewTrigger.current?.focus(); props.onPreview(); }} disabled={!props.previewEnabled || props.gradingBusy}><Sparkles size={17} />{text.preview}</button>
             <button type="button" className={css.secondary} onClick={props.onExport} disabled={props.exporting || submitted + props.drafts === 0}><Download size={17} />{props.exporting ? text.exporting : text.export}</button>
             <div className={css.actionMenu} ref={menu} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setMoreOpen(false); }}>
               <button type="button" className={css.more} ref={trigger} aria-label={text.more} title={text.more} aria-expanded={moreOpen} aria-controls="grading-more-actions" onClick={() => setMoreOpen(!moreOpen)}><MoreHorizontal size={20} /></button>

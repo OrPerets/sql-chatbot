@@ -1,6 +1,6 @@
 import { Db } from 'mongodb'
 import { connectToDatabase, executeWithRetry, COLLECTIONS } from './database'
-import crypto from 'crypto'
+import { digestToken, hashPassword, INVALID_LINK, isAccountEmail, isSharedPassword, isValidNewPassword, newSetupToken, PASSWORD_REQUIREMENTS, sameLegacyPassword, SETUP_LINK_LIFETIME_MS, verifyPassword } from './password-credentials'
 import { resolveLearnerIdentityFromDb } from '@/lib/learner-identity'
 import {
   buildAcademicPeriodUserQuery,
@@ -16,7 +16,11 @@ export interface UserModel {
   firstName?: string
   lastName?: string
   studentIdNumber?: string // Israeli ID number (ת.ז)
-  password?: string
+  password?: string // legacy; removed on migration or first successful personal-password login
+  passwordHash?: string
+  credentialVersion?: number
+  passwordSetup?: { digest: string; expiresAt: Date }
+  passwordLinkRequests?: Date[]
   role?: string
   year?: number
   semester?: number | string | null
@@ -27,8 +31,6 @@ export interface CreateUserInput {
   email: string
   firstName: string
   lastName: string
-  password?: string
-  isFirst?: boolean
   year?: number
   semester?: number | string
 }
@@ -51,15 +53,6 @@ function getUserPeriodFields(input: Pick<UpdateUserInput, 'year' | 'semester'>) 
   return normalizeAcademicPeriodInput(input)
 }
 
-export interface PasswordResetToken {
-  _id?: any
-  email: string
-  token: string
-  expiresAt: Date
-  used: boolean
-  createdAt: Date
-}
-
 export class UsersService {
   private db: Db
 
@@ -70,47 +63,61 @@ export class UsersService {
   async getAllUsers(options: { academicPeriod?: AcademicPeriod | null } = {}): Promise<UserModel[]> {
     return executeWithRetry(async (db) => {
       const query = buildAcademicPeriodUserQuery(options.academicPeriod)
-      const users = await db.collection<UserModel>(COLLECTIONS.USERS).find(query as any).toArray()
+      const users = await db.collection<UserModel>(COLLECTIONS.USERS).find(query as any, {
+        projection: { password: 0, passwordHash: 0, passwordSetup: 0, passwordLinkRequests: 0, credentialVersion: 0, accountEmailKey: 0 },
+      }).toArray()
       return users
     })
   }
 
   async createUser(userData: CreateUserInput): Promise<{ success: boolean; insertedId?: any; error?: string }> {
+    if (!isAccountEmail(userData.email)) return { success: false, error: 'Invalid email' }
+    const email = userData.email.trim().toLowerCase()
+    if (await this.getUserByEmail(email)) return { success: false, error: 'User with this email already exists' }
     return executeWithRetry(async (db) => {
-      // Check if user already exists
-      const existingUser = await db.collection<UserModel>(COLLECTIONS.USERS).findOne({ email: userData.email })
-      if (existingUser) {
-        return { success: false, error: 'User with this email already exists' }
-      }
-
-      // Create user document
+      const users = db.collection<UserModel>(COLLECTIONS.USERS)
+      await users.createIndex({ accountEmailKey: 1 }, { unique: true, sparse: true })
       const period = getUserPeriodFields(userData)
       const newUser = {
-        email: userData.email,
+        email, accountEmailKey: email,
         firstName: userData.firstName,
         lastName: userData.lastName,
-        password: userData.password || 'shenkar',
-        isFirst: userData.isFirst !== undefined ? userData.isFirst : true,
+        isFirst: true,
         name: `${userData.firstName} ${userData.lastName}`, // Combine for compatibility
         ...(period?.semester != null ? period : {}),
       }
 
-      const result = await db.collection<UserModel>(COLLECTIONS.USERS).insertOne(newUser as any)
-      return { success: true, insertedId: result.insertedId }
+      const result = await users.updateOne(
+        { accountEmailKey: email }, { $setOnInsert: newUser }, { upsert: true },
+      )
+      return result.upsertedCount ? { success: true, insertedId: result.upsertedId } : { success: false, error: 'User with this email already exists' }
     })
   }
 
-  async updatePassword(emails: string | string[], newPassword: string): Promise<{ modifiedCount: number }> {
-    const emailList = Array.isArray(emails) ? emails : [emails]
-    return executeWithRetry(async (db) => {
-      const result = await db
-        .collection<UserModel>(COLLECTIONS.USERS)
-        .updateMany({ email: { $in: emailList } }, { $set: { password: newPassword } })
-      return { modifiedCount: result.modifiedCount ?? 0 }
-    })
+  async authenticate(email: string, password: string): Promise<UserModel | null> {
+    if (!isAccountEmail(email) || !password || isSharedPassword(password)) return null
+    const user = await this.getUserByEmail(email)
+    if (!user) return null
+    if (user.passwordHash) return await verifyPassword(password, user.passwordHash) ? user : null
+    if (typeof user.password !== 'string' || !sameLegacyPassword(password, user.password)) return null
+
+    const passwordHash = await hashPassword(password)
+    const changed = await this.db.collection<UserModel>(COLLECTIONS.USERS).updateOne(
+      { _id: user._id, password: user.password, passwordHash: { $exists: false } },
+      { $set: { passwordHash, isFirst: false }, $unset: { password: '' } },
+    )
+    if (!changed.modifiedCount) {
+      const current = await this.getUserByEmail(email)
+      return current?.passwordHash && await verifyPassword(password, current.passwordHash) ? current : null
+    }
+    return user
   }
 
   async updateUser(email: string, userData: UpdateUserInput): Promise<{ success: boolean; modifiedCount: number; error?: string }> {
+    if (userData.email !== undefined) {
+      if (!isAccountEmail(userData.email)) return { success: false, modifiedCount: 0, error: 'Invalid email' }
+      userData = { ...userData, email: userData.email.trim().toLowerCase() }
+    }
     return executeWithRetry(async (db) => {
       // Check if user exists
       const existingUser = await db.collection<UserModel>(COLLECTIONS.USERS).findOne({ email })
@@ -136,6 +143,7 @@ export class UsersService {
       }
       if (userData.email !== undefined && userData.email !== email) {
         updateData.email = userData.email
+        updateData.accountEmailKey = updateData.email
       }
       Object.assign(updateData, getUserPeriodFields(userData))
 
@@ -148,7 +156,9 @@ export class UsersService {
 
       const result = await db
         .collection<UserModel>(COLLECTIONS.USERS)
-        .updateOne({ email }, { $set: updateData })
+        .updateOne({ email }, userData.email && userData.email !== email
+          ? { $set: updateData, $unset: { passwordSetup: '' }, $inc: { credentialVersion: 1 } }
+          : { $set: updateData })
       
       return { success: true, modifiedCount: result.modifiedCount ?? 0 }
     })
@@ -234,99 +244,46 @@ export class UsersService {
     })
   }
 
-  async createPasswordResetToken(email: string): Promise<string> {
-    return executeWithRetry(async (db) => {
-      // Check if user exists
-      const user = await db.collection<UserModel>(COLLECTIONS.USERS).findOne({ email })
-      if (!user) {
-        throw new Error('User not found')
-      }
-
-      // Generate secure token
-      const token = crypto.randomBytes(32).toString('hex')
-      const expiresAt = new Date(Date.now() + 60 * 60 * 1000) // 1 hour
-
-      // Store token
-      await db.collection<PasswordResetToken>(COLLECTIONS.PASSWORD_RESET_TOKENS).insertOne({
-        email,
-        token,
-        expiresAt,
-        used: false,
-        createdAt: new Date()
-      })
-
-      return token
-    })
+  async createPasswordResetToken(email: string): Promise<{ token: string; email: string } | null> {
+    if (!isAccountEmail(email)) return null
+    const user = await this.getUserByEmail(email)
+    if (!user || !isAccountEmail(user.email)) return null
+    const token = newSetupToken()
+    const now = new Date()
+    const cutoff = new Date(now.getTime() - SETUP_LINK_LIFETIME_MS)
+    // Timestamps are sorted by the atomic append and bounded to the last three.
+    const result = await this.db.collection<{ email: string; _id: any; passwordSetup?: { digest: string; expiresAt: Date }; passwordLinkRequests?: Date[] }>(COLLECTIONS.USERS).updateOne(
+      { _id: user._id, email: user.email,
+        $or: [{ 'passwordLinkRequests.2': { $exists: false } }, { 'passwordLinkRequests.0': { $lte: cutoff } }] },
+      {
+        $set: { passwordSetup: { digest: digestToken(token), expiresAt: new Date(now.getTime() + SETUP_LINK_LIFETIME_MS) } },
+        $push: { passwordLinkRequests: { $each: [now], $slice: -3 } },
+      },
+    )
+    return result.modifiedCount ? { token, email: user.email.trim() } : null
   }
 
   async validatePasswordResetToken(token: string): Promise<{ valid: boolean; email?: string; error?: string }> {
-    return executeWithRetry(async (db) => {
-      const tokenDoc = await db.collection<PasswordResetToken>(COLLECTIONS.PASSWORD_RESET_TOKENS).findOne({ token })
-      
-      if (!tokenDoc) {
-        return { valid: false, error: 'Invalid token' }
-      }
-
-      if (tokenDoc.used) {
-        return { valid: false, error: 'Token already used' }
-      }
-
-      if (new Date() > tokenDoc.expiresAt) {
-        return { valid: false, error: 'Token expired' }
-      }
-
-      return { valid: true, email: tokenDoc.email }
-    })
+    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return { valid: false, error: INVALID_LINK }
+    const user = await this.db.collection<UserModel>(COLLECTIONS.USERS).findOne({
+      'passwordSetup.digest': digestToken(token), 'passwordSetup.expiresAt': { $gt: new Date() },
+    }, { projection: { email: 1 } })
+    return user ? { valid: true, email: user.email } : { valid: false, error: INVALID_LINK }
   }
 
-  async applyPasswordResetToken(token: string, newPassword: string): Promise<{ success: boolean; error?: string }> {
-    return executeWithRetry(async (db) => {
-      const tokenDoc = await db.collection<PasswordResetToken>(COLLECTIONS.PASSWORD_RESET_TOKENS).findOne({ token })
-      
-      if (!tokenDoc || tokenDoc.used || new Date() > tokenDoc.expiresAt) {
-        return { success: false, error: 'Invalid or expired token' }
-      }
-
-      // Update password
-      const passwordResult = await this.updatePassword(tokenDoc.email, newPassword)
-      
-      if (passwordResult.modifiedCount === 0) {
-        return { success: false, error: 'Failed to update password' }
-      }
-
-      // Mark token as used
-      await db.collection<PasswordResetToken>(COLLECTIONS.PASSWORD_RESET_TOKENS).updateOne(
-        { token },
-        { $set: { used: true } }
-      )
-
-      return { success: true }
-    })
+  async applyPasswordResetToken(token: string, newPassword: string): Promise<{ success: boolean; email?: string; error?: string }> {
+    if (!isValidNewPassword(newPassword)) return { success: false, error: PASSWORD_REQUIREMENTS }
+    const validation = await this.validatePasswordResetToken(token)
+    if (!validation.valid) return { success: false, error: INVALID_LINK }
+    const passwordHash = await hashPassword(newPassword)
+    // Both single-use consumption and credential replacement are one document write.
+    const updated = await this.db.collection<UserModel>(COLLECTIONS.USERS).updateOne(
+      { 'passwordSetup.digest': digestToken(token), 'passwordSetup.expiresAt': { $gt: new Date() } },
+      { $set: { passwordHash, isFirst: false }, $unset: { password: '', passwordSetup: '' }, $inc: { credentialVersion: 1 } },
+    )
+    return updated.modifiedCount === 1 ? { success: true, email: validation.email } : { success: false, error: INVALID_LINK }
   }
 
-  async checkPasswordResetRateLimit(email: string): Promise<{ allowed: boolean; remainingTime?: number }> {
-    return executeWithRetry(async (db) => {
-      const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000)
-      
-      const recentTokens = await db.collection<PasswordResetToken>(COLLECTIONS.PASSWORD_RESET_TOKENS)
-        .countDocuments({ 
-          email, 
-          createdAt: { $gte: oneHourAgo } 
-        })
-
-      if (recentTokens >= 3) {
-        const oldestToken = await db.collection<PasswordResetToken>(COLLECTIONS.PASSWORD_RESET_TOKENS)
-          .findOne({ email, createdAt: { $gte: oneHourAgo } }, { sort: { createdAt: 1 } })
-        
-        const remainingTime = oldestToken ? 
-          Math.ceil((oldestToken.createdAt.getTime() + 60 * 60 * 1000 - Date.now()) / 1000 / 60) : 0
-        
-        return { allowed: false, remainingTime }
-      }
-
-      return { allowed: true }
-    })
-  }
 }
 
 let usersService: UsersService | null = null
@@ -342,11 +299,6 @@ export async function getUsersService(): Promise<UsersService> {
 export async function getAllUsers(options: { academicPeriod?: AcademicPeriod | null } = {}) {
   const service = await getUsersService()
   return service.getAllUsers(options)
-}
-
-export async function updatePassword(emails: string | string[], newPassword: string) {
-  const service = await getUsersService()
-  return service.updatePassword(emails, newPassword)
 }
 
 export async function getCoinsBalance(email: string) {
@@ -372,11 +324,6 @@ export async function validatePasswordResetToken(token: string) {
 export async function applyPasswordResetToken(token: string, newPassword: string) {
   const service = await getUsersService()
   return service.applyPasswordResetToken(token, newPassword)
-}
-
-export async function checkPasswordResetRateLimit(email: string) {
-  const service = await getUsersService()
-  return service.checkPasswordResetRateLimit(email)
 }
 
 export async function createUser(userData: CreateUserInput) {

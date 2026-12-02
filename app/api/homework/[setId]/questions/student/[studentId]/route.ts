@@ -1,3 +1,4 @@
+import { submissionStudentId } from "@/lib/grading-access";
 import { NextRequest, NextResponse } from 'next/server';
 import { getRenderedQuestionsForStudent, HomeworkSetNotFoundError } from '@/lib/student-questions';
 
@@ -12,9 +13,11 @@ interface RouteParams {
  * GET /api/homework/[setId]/questions/student/[studentId] - Get questions for a specific student
  * This endpoint automatically generates parametric questions if they don't exist
  */
-export async function GET(_request: NextRequest, { params }: RouteParams) {
+export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
-    const { setId, studentId } = await params;
+    const { setId, studentId: requested } = await params;
+    const studentId = await submissionStudentId(request, requested);
+    if (studentId instanceof Response) return studentId;
     
     console.log(`🎓 Getting questions for student ${studentId} in homework set ${setId}`);
     const questions = await getRenderedQuestionsForStudent(setId, studentId);

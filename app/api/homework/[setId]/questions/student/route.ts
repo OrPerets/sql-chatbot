@@ -1,3 +1,4 @@
+import { gradingAccessError } from "@/lib/grading-access";
 import { NextResponse } from 'next/server';
 import { getRenderedQuestionsForStudents, HomeworkSetNotFoundError } from '@/lib/student-questions';
 
@@ -6,6 +7,9 @@ interface RouteParams {
 }
 
 export async function POST(request: Request, { params }: RouteParams) {
+  const denied = await gradingAccessError(request);
+  if (denied) return denied;
+
   try {
     const { setId } = await params;
     const body = await request.json().catch(() => ({}));

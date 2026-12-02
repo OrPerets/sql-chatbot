@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { AdminAuthError, requireAdmin } from '@/lib/admin-auth';
+import { toPublicUser } from '@/lib/password-credentials';
 import { getAllUsers } from '@/lib/users';
 
 export async function POST(request: Request) {
@@ -13,7 +14,7 @@ export async function POST(request: Request) {
     const selected = Array.isArray(users)
       ? users
           .filter((u) => emails.includes(u.email))
-          .map(({ password, ...safeUser }) => safeUser)
+          .map(toPublicUser)
       : [];
     return NextResponse.json(selected);
   } catch (error) {

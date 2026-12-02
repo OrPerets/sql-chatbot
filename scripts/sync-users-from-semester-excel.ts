@@ -231,10 +231,10 @@ async function main(): Promise<void> {
 
     const doc = {
       email: u.email,
+      accountEmailKey: u.email.toLowerCase().trim(),
       firstName: u.firstName,
       lastName: u.lastName,
       name: normalizeSpaces(`${u.firstName} ${u.lastName}`),
-      password: 'shenkar',
       isFirst: true,
       ...(u.studentIdNumber ? { studentIdNumber: u.studentIdNumber } : {}),
     }

@@ -71,15 +71,14 @@ OPENAI_VOICE_TRANSCRIPTION_MODEL=gpt-4o-transcribe
 OPENAI_VOICE_TTS_MODEL=gpt-4o-mini-tts
 
 # Database Configuration
-MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/?retryWrites=true&w=majority&appName=SQLMentor
-# OR use individual credentials:
-DB_USERNAME=your_db_username
-DB_PASSWORD=your_db_password
+MONGODB_URI=mongodb://127.0.0.1:27017
 DB_NAME=your_database_name
 
 # Feature Flags (optional)
 FEATURE_VOICE=1
 ```
+
+See the [credential and student-export release steps](docs/private-data-release.md) before promoting a branch containing historical exports.
 
 **Important**: 
 - Replace all placeholder values with your actual credentials

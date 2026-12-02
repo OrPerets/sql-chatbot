@@ -37,6 +37,12 @@ function normalizePrivilegedRole(value: string | null | undefined): "admin" | "i
   return null;
 }
 
+export function currentUserRole(user: { email?: string | null; role?: string | null }): "student" | "instructor" | "admin" {
+  const email = normalizeEmail(user.email);
+  if (email && ADMIN_EMAILS.includes(email)) return 'admin';
+  return normalizePrivilegedRole(user.role) ?? 'student';
+}
+
 export async function getAdminFromRequest(
   request: Request
 ): Promise<{ isAdmin: boolean; email: string | null }> {
@@ -76,24 +82,10 @@ export async function resolvePrivilegedRoleFromRequest(
     return { email: null, role: 'student' };
   }
 
-  const email =
-    normalizeEmail(resolvedSession.user.email) ?? normalizeEmail(resolvedSession.session.email);
-
-  if (email && ADMIN_EMAILS.includes(email)) {
-    return { email, role: 'admin' };
-  }
-
-  const databaseRole = normalizePrivilegedRole(resolvedSession.user.role);
-  if (databaseRole) {
-    return { email, role: databaseRole };
-  }
-
-  const sessionRole = normalizePrivilegedRole(resolvedSession.session.role);
-  if (sessionRole === 'instructor') {
-    return { email, role: 'instructor' };
-  }
-
-  return { email, role: 'student' };
+  return {
+    email: normalizeEmail(resolvedSession.user.email),
+    role: currentUserRole(resolvedSession.user),
+  };
 }
 
 export async function requireInstructorOrAdmin(

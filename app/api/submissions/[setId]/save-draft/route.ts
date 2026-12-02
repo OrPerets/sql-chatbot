@@ -1,3 +1,5 @@
+import { GradeReviewError } from "@/lib/grading-review";
+import { submissionStudentId } from "@/lib/grading-access";
 import { NextResponse } from "next/server";
 import { saveSubmissionDraft } from "@/lib/submissions";
 import { getHomeworkSetById } from "@/lib/homework";
@@ -16,6 +18,9 @@ export async function POST(request: Request, { params }: RouteParams) {
   try {
     const { setId } = await params;
     const payload = await request.json();
+    const studentId = await submissionStudentId(request, payload.studentId);
+    if (studentId instanceof Response) return studentId;
+    payload.studentId = studentId;
     console.log('💾 Save draft called for setId:', setId, 'studentId:', payload.studentId);
     
     // Check deadline before allowing draft save
@@ -64,6 +69,7 @@ export async function POST(request: Request, { params }: RouteParams) {
     console.log('✅ Draft saved successfully');
     return NextResponse.json(submission);
   } catch (error: any) {
+    if (error instanceof GradeReviewError) return NextResponse.json({ error: error.message }, { status: error.status });
     console.error('❌ Error saving draft:', error);
     return NextResponse.json(
       { error: error?.message || 'Failed to save draft' },

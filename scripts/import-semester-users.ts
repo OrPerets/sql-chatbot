@@ -174,6 +174,7 @@ async function main() {
           update: {
             $set: {
               email: user.email,
+              accountEmailKey: user.email,
               firstName: user.firstName,
               lastName: user.lastName,
               name: `${user.firstName} ${user.lastName}`,
@@ -182,7 +183,6 @@ async function main() {
               semester,
             },
             $setOnInsert: {
-              password: "shenkar",
               isFirst: true,
             },
           },

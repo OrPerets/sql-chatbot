@@ -137,7 +137,24 @@ export interface StudentTableData {
   assignedAt: string; // Timestamp when data was assigned
 }
 
+export type ManualFeedback = Pick<Partial<Feedback>, "score" | "instructorNotes" | "instructorNotesSource">;
+
+export interface GradingDraft {
+  attemptNumber: number;
+  feedback: Record<string, ManualFeedback>;
+}
+
+export interface GradeReviewUpdate {
+  action: "draft" | "finalize";
+  expectedUpdatedAt: string | null;
+  expectedStatus: "submitted" | "graded";
+  attemptNumber: number;
+  feedback: Record<string, ManualFeedback>;
+}
+
 export interface Submission {
+  /** Included only in an authorized instructor review response. */
+  gradingDraft?: GradingDraft;
   id: string;
   homeworkSetId: string;
   studentId: string;
@@ -159,6 +176,7 @@ export interface Submission {
 }
 
 export interface SubmissionSummary {
+  hasGradingDraft?: boolean;
   id: string;
   studentId: string;
   studentEmail?: string;
@@ -227,6 +245,7 @@ export interface QuestionAnalyticsStats {
 }
 
 export interface PublishGradesResult {
+  finalizedCount?: number;
   updated: number;
   submissions: Submission[];
   message: string;

@@ -1,3 +1,5 @@
+import { GradeReviewError } from "@/lib/grading-review";
+import { submissionStudentId } from "@/lib/grading-access";
 import { NextResponse } from "next/server";
 import { submitSubmission, getSubmissionForStudent } from "@/lib/submissions";
 import { getHomeworkSetById } from "@/lib/homework";
@@ -44,7 +46,8 @@ export async function POST(request: Request, { params }: RouteParams) {
       aiCommitment = body.aiCommitment;
     }
 
-    const finalStudentIdValue = finalStudentId ?? "student-demo";
+    const finalStudentIdValue = await submissionStudentId(request, finalStudentId);
+    if (finalStudentIdValue instanceof Response) return finalStudentIdValue;
     const commitmentPayload = aiCommitment
       ? {
           ...aiCommitment,
@@ -205,6 +208,7 @@ export async function POST(request: Request, { params }: RouteParams) {
 
     return NextResponse.json(submission);
   } catch (error) {
+    if (error instanceof GradeReviewError) return NextResponse.json({ error: error.message }, { status: error.status });
     console.error('Error submitting homework:', error);
     return NextResponse.json(
       { error: 'Failed to submit homework' },

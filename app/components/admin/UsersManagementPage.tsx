@@ -220,8 +220,6 @@ export default function UsersManagementPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ...userForm,
-            password: "shenkar",
-            isFirst: true,
           }),
         });
 
@@ -230,7 +228,7 @@ export default function UsersManagementPage() {
           throw new Error(result.error || "יצירת המשתמש נכשלה.");
         }
 
-        setSuccess("המשתמש נוצר בהצלחה.");
+        setSuccess(result.setupEmailSent ? "המשתמש נוצר ונשלח קישור לבחירת סיסמה." : "המשתמש נוצר, אך הקישור לא נשלח. ניתן לשלוח אותו שוב ממסך העריכה.");
       } else if (editorMode === "edit" && editingUser) {
         const response = await fetch(`/api/users/${encodeURIComponent(editingUser.email)}`, {
           method: "PUT",
@@ -273,7 +271,7 @@ export default function UsersManagementPage() {
       const response = await fetch(`/api/users/${encodeURIComponent(editingUser.email)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password: "shenkar" }),
+        body: JSON.stringify({ action: "send_setup_link" }),
       });
 
       const result = await response.json();
@@ -281,7 +279,7 @@ export default function UsersManagementPage() {
         throw new Error(result.error || "איפוס הסיסמה נכשל.");
       }
 
-      setSuccess('הסיסמה אופסה ל-"shenkar".');
+      setSuccess("נשלח קישור אישי לבחירת סיסמה.");
     } catch (resetError) {
       console.error("Failed to reset password:", resetError);
       setError(resetError instanceof Error ? resetError.message : "איפוס הסיסמה נכשל.");
@@ -305,7 +303,7 @@ export default function UsersManagementPage() {
         const response = await fetch("/api/users", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ emails: selectedUserEmails, password: "shenkar" }),
+          body: JSON.stringify({ emails: selectedUserEmails, action: "send_setup_link" }),
         });
 
         const result = await response.json();
@@ -628,8 +626,8 @@ export default function UsersManagementPage() {
 
               <div className={styles.editorMeta}>
                 {editorMode === "add"
-                  ? `סיסמת ברירת המחדל: "shenkar". המשתמש ישויך לתקופה ${userForm.year}/${userForm.semester}.`
-                  : 'ניתן גם לאפס סיסמה מיידית מאותו פאנל בלי לפתוח חלון נוסף.'}
+                  ? `קישור אישי לבחירת סיסמה יישלח באימייל. המשתמש ישויך לתקופה ${userForm.year}/${userForm.semester}.`
+                  : 'אפשר לשלוח קישור אישי לבחירת סיסמה.'}
               </div>
 
               <div className={styles.editorFooter}>
@@ -641,7 +639,7 @@ export default function UsersManagementPage() {
                 {editorMode === "edit" ? (
                   <button className={styles.secondaryButton} onClick={handleResetPassword} disabled={saving}>
                     <KeyRound size={16} />
-                    איפוס סיסמה
+                    שליחת קישור לבחירת סיסמה
                   </button>
                 ) : null}
               </div>

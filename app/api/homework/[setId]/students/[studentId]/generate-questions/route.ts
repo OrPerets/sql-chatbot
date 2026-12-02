@@ -1,3 +1,4 @@
+import { submissionStudentId } from "@/lib/grading-access";
 import { NextRequest, NextResponse } from 'next/server';
 import { getQuestionGenerator } from '@/lib/question-generator';
 
@@ -13,7 +14,9 @@ interface RouteParams {
  */
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
-    const { setId, studentId } = await params;
+    const { setId, studentId: requested } = await params;
+    const studentId = await submissionStudentId(request, requested);
+    if (studentId instanceof Response) return studentId;
     const body = await request.json();
 
     if (body.inlineQuestions && Array.isArray(body.inlineQuestions) && body.inlineQuestions.length > 0) {

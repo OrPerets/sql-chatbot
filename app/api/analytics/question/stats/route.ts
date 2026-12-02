@@ -1,7 +1,11 @@
+import { gradingAccessError } from "@/lib/grading-access";
 import { NextResponse } from "next/server";
 import { getQuestionAnalyticsStats } from "@/lib/question-analytics";
 
 export async function GET(request: Request) {
+  const denied = await gradingAccessError(request);
+  if (denied) return denied;
+
   try {
     const { searchParams } = new URL(request.url);
     const setId = searchParams.get("setId") ?? undefined;

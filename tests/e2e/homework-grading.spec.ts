@@ -1,5 +1,30 @@
-import { expect, test } from "@playwright/test";
+import { MongoClient, ObjectId } from "mongodb";
+import { expect, test as base } from "@playwright/test";
 import { createSessionToken, SESSION_COOKIE_NAME } from "../../lib/session-auth";
+
+const test = base.extend<{ reviewer: { userId: string; email: string } }>({
+  reviewer: async ({ baseURL }, use) => {
+    const uri = process.env.GRADING_E2E_MONGODB_URI;
+    const database = "sql_chatbot_grading_test";
+    if (!uri || !/^mongodb:\/\/(?:127\.0\.0\.1|localhost):\d+\/?$/.test(uri) ||
+        uri !== process.env.MONGODB_URI || process.env.DB_NAME !== database ||
+        !baseURL || !["127.0.0.1", "localhost"].includes(new URL(baseURL).hostname)) {
+      throw new Error("Set GRADING_E2E_MONGODB_URI and MONGODB_URI to the same loopback test server, and DB_NAME=sql_chatbot_grading_test.");
+    }
+    const mongo = new MongoClient(uri, {serverSelectionTimeoutMS: 5000});
+    const _id = new ObjectId();
+    const userId = _id.toHexString();
+    const email = `reviewer-${userId}@example.test`;
+    const users = mongo.db(database).collection("users");
+    try {
+      await users.insertOne({_id, id: userId, email, role:"admin", credentialVersion:0});
+      await use({userId, email});
+    } finally {
+      try { await users.deleteOne({_id, id: userId, email}); }
+      finally { await mongo.close(); }
+    }
+  },
+});
 
 const setId = "grading-workspace-fixture";
 const homework = { id: setId, title: "SQL practice", courseId: "DB101", dueAt: "2026-11-24T21:59:00Z", questionOrder: ["q1", "q2"] };
@@ -19,10 +44,9 @@ const submissions = ["graded", "submitted"].map((status, i) => ({
 
 test.use({ locale: "en-US", serviceWorkers: "block" });
 
-test("navigates grading views, secondary actions and a read-only Michael preview", async ({ context, page, baseURL }) => {
+test("navigates grading views, secondary actions and a read-only Michael preview", async ({ context, page, baseURL, reviewer }) => {
   const session = await createSessionToken({
-    userId: "grading-fixture-admin",
-    email: "grading-admin@example.test",
+    ...reviewer,
     role: "admin",
     ttlSeconds: 300,
   });
@@ -75,7 +99,7 @@ test("navigates grading views, secondary actions and a read-only Michael preview
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
   const more = page.getByRole("button", { name: "More actions" });
-  const publish = page.getByRole("button", { name: "Publish grades" });
+  const publish = page.getByRole("button", { name: "Check finalized grades" });
   await expect(publish).toBeHidden();
   await more.click();
   await expect(publish).toBeVisible();

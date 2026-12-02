@@ -143,6 +143,8 @@ export function StudentEntryClient({ forcedSetId }: StudentEntryClientProps) {
   const [studentId, setStudentId] = useState("");
   const [studentName, setStudentName] = useState("");
   const [error, setError] = useState("");
+  const [setupMessage, setSetupMessage] = useState("");
+  const [sendingSetup, setSendingSetup] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
   const [showConsentModal, setShowConsentModal] = useState(false);
   const [viewerEmail, setViewerEmail] = useState("");
@@ -330,7 +332,7 @@ export function StudentEntryClient({ forcedSetId }: StudentEntryClientProps) {
         },
         body: JSON.stringify({
           email: studentEmail.trim(),
-          password: password.trim(),
+          password,
         }),
       });
 
@@ -759,6 +761,24 @@ export function StudentEntryClient({ forcedSetId }: StudentEntryClientProps) {
           <button type="submit" className={styles.button} disabled={!password.trim() || !studentEmail.trim()}>
             התחבר
           </button>
+
+          <button type="button" className={styles.backLink} disabled={sendingSetup || !studentEmail.trim()} onClick={async () => {
+            setSendingSetup(true);
+            setSetupMessage("");
+            try {
+              const response = await fetch("/api/homework/student-setup", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: studentEmail.trim() }),
+              });
+              const data = await response.json();
+              setSetupMessage(response.ok ? data.message : data.error || "שגיאה בשליחת קישור.");
+            } catch {
+              setSetupMessage("שגיאה בשליחת קישור. נסו שוב.");
+            } finally {
+              setSendingSetup(false);
+            }
+          }}>כניסה ראשונה או איפוס סיסמה באימייל</button>
+          {setupMessage && <p role="status">{setupMessage}</p>}
 
           <Link href="/homework/start" className={styles.backLink}>
             <ChevronLeft size={16} />

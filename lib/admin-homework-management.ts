@@ -355,6 +355,12 @@ export async function reopenHomeworkSubmission(
       throw new Error('Submission not found');
     }
 
+    if (submission.status === 'in_progress') return normalized;
+    const answers = Object.fromEntries(Object.entries(submission.answers).map(([id, answer]) => {
+      const { feedback, ...learnerAnswer } = answer;
+      return [id, learnerAnswer];
+    }));
+
     await db.collection(COLLECTIONS.HOMEWORK_SUBMISSION_ARCHIVES).insertOne({
       archivedAt: now,
       archivedBy: normalizeEmail(actorEmail),
@@ -368,14 +374,14 @@ export async function reopenHomeworkSubmission(
     const result = await db
       .collection<SubmissionModel>(COLLECTIONS.SUBMISSIONS)
       .findOneAndUpdate(
-        { _id: submission._id },
+        { _id: submission._id, status: submission.status, updatedAt: submission.updatedAt ?? null, answers: submission.answers },
         {
           $set: {
             status: 'in_progress',
-            updatedAt: now,
+            answers, overallScore: 0, updatedAt: now,
           },
           $unset: {
-            submittedAt: '',
+            submittedAt: '', gradedAt: '', gradingDraft: '',
           },
         },
         { returnDocument: 'after' },

@@ -3,19 +3,15 @@ import { ArrowUpLeft, Lock, Loader, Mail } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import styles from './login.module.css';
 
-const UPDATE_PASSWORD = `/api/users`;
 const GET_COINS_BALANCE = `/api/users/balance`;
 const REQUEST_TIMEOUT_MS = 8000;
-const SHOULD_FORCE_DEFAULT_PASSWORD_CHANGE = process.env.NODE_ENV === 'production';
 
 const LoginPage = () => {
   const isMountedRef = useRef(true);
   const pageLeavingRef = useRef(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
   const [error, setError] = useState('');
-  const [changePassword, setChangePassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isFetchingUsers, setIsFetchingUsers] = useState(false);
   const [status, setStatus] = useState('ON');
@@ -122,12 +118,6 @@ const LoginPage = () => {
     setIsLoading(true);
     setError('');
 
-    if (SHOULD_FORCE_DEFAULT_PASSWORD_CHANGE && password === 'shenkar') {
-      setChangePassword(true);
-      setIsLoading(false);
-      return;
-    }
-
     try {
       const response = await fetch('/api/users/login', {
         method: 'POST',
@@ -154,57 +144,6 @@ const LoginPage = () => {
     setIsLoading(false);
   };
 
-  const handleChangePassword = async (e) => {
-    e.preventDefault();
-    setIsLoading(true);
-    setError('');
-
-    if (!newPassword || newPassword === 'shenkar') {
-      setError('Please enter a valid new password (cannot be "shenkar")');
-      setIsLoading(false);
-      setTimeout(() => setError(''), 3000);
-      return;
-    }
-
-    try {
-      const response = await fetch(UPDATE_PASSWORD, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          "email": email,
-          "currentPassword": password,
-          "password": newPassword
-        })
-      });
-
-      if (response.ok) {
-        const loginResponse = await fetch('/api/users/login', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ email, password: newPassword })
-        });
-        if (loginResponse.ok) {
-          const loggedInUser = await loginResponse.json();
-          storeUserInfo(loggedInUser);
-        } else {
-          storeUserInfo({ email, firstName: email });
-        }
-        router.push('/landing');
-      } else {
-        setError('Failed to update password. Please try again.');
-      }
-    } catch (error) {
-      console.error('Error updating password:', error);
-      setError('Failed to update password. Please try again.');
-    }
-
-    setIsLoading(false);
-  };
-
   const handleForgotPassword = async (e) => {
     e.preventDefault();
     setForgotPasswordLoading(true);
@@ -222,9 +161,7 @@ const LoginPage = () => {
       const data = await response.json();
       
       if (response.ok) {
-        setForgotPasswordMessage('נשלח קישור לאיפוס סיסמה למייל שלך');
-        setShowForgotPassword(false);
-        setForgotPasswordEmail('');
+        setForgotPasswordMessage(data.message || 'אם קיים חשבון לכתובת זו, יישלח קישור לבחירת סיסמה.');
       } else {
         setForgotPasswordMessage(data.error || 'שגיאה בשליחת המייל');
       }
@@ -273,7 +210,6 @@ const LoginPage = () => {
                   </div>
                 </div>
 
-                {!changePassword ? (
                   <form className={styles.form} onSubmit={handleLogin}>
                     <div className={styles.inputGroup}>
                       <span className={styles.iconWrapper}>
@@ -316,63 +252,12 @@ const LoginPage = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setShowForgotPassword(true)}
+                      onClick={() => { setForgotPasswordEmail(email); setForgotPasswordMessage(''); setShowForgotPassword(true); }}
                       className={styles.textButton}
                     >
-                      איפוס סיסמה
+                      כניסה ראשונה או איפוס סיסמה
                     </button>
                   </form>
-                ) : (
-                  <>
-                    <h2 className={styles.title}>שינוי סיסמה - כניסה ראשונה</h2>
-                    <p className={styles.helperText}>
-                      זוהי הכניסה הראשונה שלך. אנא הגדר סיסמה חדשה
-                    </p>
-                    <form className={styles.form} onSubmit={handleChangePassword}>
-                      <div className={styles.inputGroup}>
-                        <span className={styles.iconWrapper}>
-                          <Mail size={18} />
-                        </span>
-                        <input
-                          type="email"
-                          className={styles.input}
-                          placeholder="כתובת מייל"
-                          autoComplete="email"
-                          value={email}
-                          disabled
-                        />
-                      </div>
-                      <div className={styles.inputGroup}>
-                        <span className={styles.iconWrapper}>
-                          <Lock size={18} />
-                        </span>
-                        <input
-                          type="password"
-                          className={styles.input}
-                          placeholder="סיסמה חדשה"
-                          autoComplete="new-password"
-                          value={newPassword}
-                          onChange={(e) => setNewPassword(e.target.value)}
-                          required
-                        />
-                      </div>
-                      <button type="submit" className={styles.button} disabled={isLoading}>
-                        {isLoading ? <Loader className={styles.loadingSpinner} size={18} /> : 'שנה סיסמה'}
-                      </button>
-                      <button
-                        type="button"
-                        className={`${styles.button} ${styles.secondaryButton}`}
-                        onClick={() => {
-                          setChangePassword(false);
-                          setNewPassword('');
-                          setError('');
-                        }}
-                      >
-                        חזור
-                      </button>
-                    </form>
-                  </>
-                )}
                 {error && <div className={styles.errorMessage}>{error}</div>}
               </div>
             </section>
@@ -389,7 +274,7 @@ const LoginPage = () => {
       {showForgotPassword && (
         <div className={styles.modalOverlay}>
           <div className={styles.modalCard}>
-            <h3>איפוס סיסמה</h3>
+            <h3>כניסה ראשונה או איפוס סיסמה</h3>
             <p className={styles.helperText}>
               הזן את כתובת המייל שלך ונשלח לך קישור לאיפוס הסיסמה
             </p>

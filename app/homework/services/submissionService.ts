@@ -1,5 +1,5 @@
 import { http } from "./http";
-import type { QuestionProgress, Submission, SubmissionSummary } from "../types";
+import type { GradeReviewUpdate, QuestionProgress, Submission, SubmissionSummary } from "../types";
 
 export interface SubmitHomeworkPayload {
   studentId: string;
@@ -42,7 +42,7 @@ export async function submitHomework(setId: string, payload: SubmitHomeworkPaylo
   });
 }
 
-export async function gradeSubmission(submissionId: string, payload: Partial<Submission>) {
+export async function gradeSubmission(submissionId: string, payload: GradeReviewUpdate) {
   return http<Submission>(`${BASE_PATH}/by-id/${submissionId}/grade`, {
     method: "POST",
     body: JSON.stringify(payload),
@@ -50,7 +50,7 @@ export async function gradeSubmission(submissionId: string, payload: Partial<Sub
 }
 
 export async function gradeSubmissions(
-  updates: Array<{ submissionId: string; updates: Partial<Submission> }>,
+  updates: Array<{ submissionId: string; updates: GradeReviewUpdate }>,
 ) {
   return http<Submission[]>(`${BASE_PATH}/grade-batch`, {
     method: "POST",
@@ -65,15 +65,15 @@ export async function listSubmissionSummaries(setId: string) {
   });
 }
 
-export async function listSubmissions(setId: string) {
+export async function listSubmissions(setId: string, review = false) {
   return http<Submission[]>(`${BASE_PATH}/${setId}`, {
     method: "GET",
-    params: { role: "builder", include: "details" },
+    params: { role: "builder", include: "details", ...(review && { review: "1" }) },
   });
 }
 
-export async function getSubmissionById(submissionId: string) {
-  return http<Submission>(`${BASE_PATH}/by-id/${submissionId}`, { method: "GET" });
+export async function getSubmissionById(submissionId: string, review = false) {
+  return http<Submission>(`${BASE_PATH}/by-id/${submissionId}`, { method: "GET", params: review ? { review: "1" } : undefined });
 }
 
 export async function getSubmissionProgress(setId: string, studentId: string) {

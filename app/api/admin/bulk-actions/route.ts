@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { sendEmail, generateActionEmail } from '../../../utils/email-service';
 import { NotificationHelpers } from '../../../../lib/notifications';
 import { AdminAuthError, requireAdmin } from '@/lib/admin-auth';
-import { getAllUsers, setCoinsBalance, updatePassword } from '@/lib/users';
+import { getAllUsers, setCoinsBalance } from '@/lib/users';
+import { sendAccountSetupLink } from '@/lib/account-setup-email';
 import { getAllCoins } from '@/lib/coins';
 
 export async function POST(request: Request) {
@@ -70,13 +71,15 @@ export async function POST(request: Request) {
     }
 
     // Send password resets if any
-    if (passwordResets.length > 0) {
-      await updatePassword(passwordResets, 'shenkar');
+    let sentLinks = 0;
+    for (const email of new Set(passwordResets)) {
+      if (await sendAccountSetupLink(email).catch(() => false)) sentLinks++;
     }
 
     // Send email notifications to selected users
-    const emailPromises = usersData.map((user: any) => {
-      const emailContent = generateActionEmail(user.email, user.name, actions);
+    const balanceActions = actions.filter(action => action.type !== 'reset_password');
+    const emailPromises = (balanceActions.length ? usersData : []).map((user: any) => {
+      const emailContent = generateActionEmail(user.email, user.name, balanceActions);
       return sendEmail(emailContent);
     });
 
@@ -92,13 +95,14 @@ export async function POST(request: Request) {
 
     // Return success response with summary
     return NextResponse.json({
-      success: true,
+      success: sentLinks === new Set(passwordResets).size,
       summary: {
         balanceUpdates: balanceUpdates.length > 0 ? balanceUpdates : undefined,
         passwordResets: passwordResets.length > 0 ? passwordResets : undefined,
-        emailsSent: users.length
+        setupLinksSent: sentLinks,
+        emailsSent: emailPromises.length + sentLinks
       }
-    });
+    }, { status: sentLinks === new Set(passwordResets).size ? 200 : 409 });
   } catch (error) {
     if (error instanceof AdminAuthError) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });

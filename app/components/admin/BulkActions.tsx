@@ -40,14 +40,14 @@ const BulkActions: React.FC<BulkActionsProps> = ({ selectedUsers, adminEmail, on
       }
 
       if (actionType === "reset_password") {
-        // Reset to default password 'shenkar' for selected users
-        await fetch(`/api/users`, {
+        const response = await fetch(`/api/users`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ emails: selectedUsers, password: 'shenkar' })
+          body: JSON.stringify({ emails: selectedUsers, action: 'send_setup_link' })
         });
+        if (!response.ok) throw new Error((await response.json()).error || 'Failed to send setup links');
       } else {
         let amount = parseInt(balanceAmount, 10);
         if (!Number.isFinite(amount) || amount <= 0) {

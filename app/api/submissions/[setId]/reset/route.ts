@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { connectToDatabase, COLLECTIONS } from "@/lib/database";
-import { ObjectId } from "mongodb";
+import { AdminAuthError, requireAdmin } from "@/lib/admin-auth";
+import { reopenHomeworkSubmission } from "@/lib/admin-homework-management";
 
 interface RouteParams {
   params: Promise<{ setId: string }>;
@@ -8,54 +8,21 @@ interface RouteParams {
 
 export async function POST(request: Request, { params }: RouteParams) {
   try {
+    const { email } = await requireAdmin(request);
     const { setId } = await params;
-    const { studentId } = (await request.json()) as { studentId?: string };
-    if (!studentId) {
+    const { studentId } = await request.json();
+    if (typeof studentId !== "string" || !studentId.trim()) {
       return NextResponse.json({ error: "studentId is required" }, { status: 400 });
     }
 
-    const { db } = await connectToDatabase();
-    const now = new Date().toISOString();
-
-    // Reset submission status to in_progress
-    const result = await db
-      .collection(COLLECTIONS.SUBMISSIONS)
-      .findOneAndUpdate(
-        { 
-          homeworkSetId: setId,
-          studentId: studentId
-        },
-        { 
-          $set: {
-            status: "in_progress",
-            updatedAt: now,
-          },
-          $unset: { 
-            submittedAt: "" 
-          }
-        },
-        { returnDocument: 'after' }
-      );
-
-    if (!result) {
-      return NextResponse.json({ error: "Submission not found" }, { status: 404 });
-    }
-
-    return NextResponse.json({
-      success: true,
-      submission: {
-        id: result._id?.toString() || result.id,
-        status: result.status,
-        homeworkSetId: result.homeworkSetId,
-        studentId: result.studentId,
-      }
-    });
+    const { id, status, homeworkSetId, studentId: owner } = await reopenHomeworkSubmission(setId, studentId.trim(), email);
+    return NextResponse.json({ success: true, submission: { id, status, homeworkSetId, studentId: owner } });
   } catch (error) {
-    console.error('Error resetting submission:', error);
-    return NextResponse.json(
-      { error: 'Failed to reset submission' },
-      { status: 500 }
-    );
+    if (error instanceof AdminAuthError) return NextResponse.json({ error: "Forbidden" }, { status: error.status });
+    if (error instanceof Error && error.message === "Submission not found") {
+      return NextResponse.json({ error: error.message }, { status: 404 });
+    }
+    console.error("Error reopening submission", error);
+    return NextResponse.json({ error: "Failed to reset submission" }, { status: 500 });
   }
 }
-

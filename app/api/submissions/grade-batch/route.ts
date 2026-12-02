@@ -1,10 +1,12 @@
+import { gradingAccessError } from "@/lib/grading-access";
 import { NextResponse } from "next/server";
 import { gradeSubmissions } from "@/lib/submissions";
-import type { Submission } from "@/app/homework/types";
+import { GradeReviewError, isGradeReviewUpdate } from "@/lib/grading-review";
+import type { GradeReviewUpdate } from "@/app/homework/types";
 
 interface GradeSubmissionBatchEntry {
   submissionId: string;
-  updates: Partial<Submission>;
+  updates: GradeReviewUpdate;
 }
 
 function isGradeBatchEntry(value: unknown): value is GradeSubmissionBatchEntry {
@@ -12,24 +14,25 @@ function isGradeBatchEntry(value: unknown): value is GradeSubmissionBatchEntry {
   const candidate = value as Partial<GradeSubmissionBatchEntry>;
   return typeof candidate.submissionId === "string"
     && candidate.submissionId.trim().length > 0
-    && Boolean(candidate.updates)
-    && typeof candidate.updates === "object";
+    && isGradeReviewUpdate(candidate.updates) && candidate.updates.action === "draft";
 }
 
 export async function POST(request: Request) {
+  const denied = await gradingAccessError(request);
+  if (denied) return denied;
+
   try {
     const body = await request.json().catch(() => ({}));
-    const updates = Array.isArray(body.updates)
-      ? body.updates.filter(isGradeBatchEntry)
-      : [];
+    const updates = body.updates;
 
-    if (updates.length === 0) {
+    if (!Array.isArray(updates) || updates.length === 0 || !updates.every(isGradeBatchEntry)) {
       return NextResponse.json({ error: "updates must contain at least one grade update" }, { status: 400 });
     }
 
     const submissions = await gradeSubmissions(updates);
     return NextResponse.json(submissions);
   } catch (error) {
+    if (error instanceof GradeReviewError) return NextResponse.json({ error: error.message }, { status: error.status });
     console.error("[API Grade Batch] Error grading submissions:", error);
     return NextResponse.json(
       {

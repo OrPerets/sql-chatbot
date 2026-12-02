@@ -651,21 +651,6 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
         return updatedSubmission;
       });
       
-      // Save the result to the database
-      try {
-        const updatedSubmission = queryClient.getQueryData<Submission>(["submission", setId, studentId]);
-        if (updatedSubmission) {
-          await saveSubmissionDraft(setId, {
-            studentId,
-            answers: updatedSubmission.answers,
-          });
-          console.log("💾 Saved execution result to database");
-        }
-      } catch (error) {
-        console.error("⚠️ Failed to save execution result to database:", error);
-        // Don't fail the whole operation if save fails - the cache is already updated
-      }
-      
       queryClient.invalidateQueries({ queryKey: ["submission", setId, studentId] });
     },
     onError: (error) => {

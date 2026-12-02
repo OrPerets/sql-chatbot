@@ -4,7 +4,6 @@ import { connectToDatabase, COLLECTIONS } from '../lib/database';
 
 interface UserDocument {
   email: string;
-  password: string;
   firstName: string;
   lastName: string;
   isFirst: boolean;
@@ -22,7 +21,6 @@ async function addUsers(): Promise<void> {
     const users: UserDocument[] = [
       {
         email: 'itaialon12@gmail.com',
-        password: 'shenkar',
         firstName: 'איתי',
         lastName: 'אלון',
         isFirst: true,
@@ -30,7 +28,6 @@ async function addUsers(): Promise<void> {
       },
       {
         email: 'edenetinger7@gmail.com',
-        password: 'shenkar',
         firstName: 'עדן',
         lastName: 'אטינגר',
         isFirst: true,
@@ -38,7 +35,6 @@ async function addUsers(): Promise<void> {
       },
       {
         email: 'tamaratshenkar@gmail.com',
-        password: 'shenkar',
         firstName: 'תמרה',
         lastName: 'תורן-היבלר',
         isFirst: true,
@@ -46,14 +42,12 @@ async function addUsers(): Promise<void> {
       },
       {
         email: 'lotan3600@gmail.com',
-        password: 'shenkar',
         firstName: 'לוטן',
         lastName: 'חדד',
         isFirst: true
       },
       {
         email: 'yaelcohen318@gmail.com',
-        password: 'shenkar',
         firstName: 'יעל',
         lastName: 'כהן',
         isFirst: true
@@ -70,7 +64,7 @@ async function addUsers(): Promise<void> {
         console.log(`⚠️  User with email ${user.email} already exists, skipping...`);
       } else {
         // Insert user
-        const result = await db.collection(COLLECTIONS.USERS).insertOne(user);
+        const result = await db.collection(COLLECTIONS.USERS).insertOne({ ...user, accountEmailKey: user.email.trim().toLowerCase() });
         console.log(`✅ Added user: ${user.firstName} ${user.lastName} (${user.email}) - ID: ${result.insertedId}`);
       }
     }

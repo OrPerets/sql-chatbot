@@ -1,7 +1,8 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { hasBlockedNextResumeHeader } from "@/lib/security/next-resume";
-import { readSessionFromRequest } from "@/lib/session-auth";
+import { currentUserRole } from "@/lib/admin-auth";
+import { readSessionFromRequest, resolveAuthenticatedSession } from "@/lib/session-auth";
 
 const ADMIN_PAGE_PREFIXES = ["/admin", "/homework/builder"] as const;
 const ADMIN_API_PREFIX = "/api/admin";
@@ -40,11 +41,13 @@ export async function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-michael-locale", localeCookie);
 
-  const session = await readSessionFromRequest(request);
-  const sessionRole = session?.role ?? "guest";
-
-  const isPublicAdminGet =
-    request.method === "GET" && PUBLIC_ADMIN_GET_PATHS.has(pathname);
+  const isPublicAdminGet = request.method === "GET" && PUBLIC_ADMIN_GET_PATHS.has(pathname);
+  const requiresCurrentAccount = pathname === "/homework" ||
+    (pathname.startsWith(ADMIN_API_PREFIX) && !isPublicAdminGet) ||
+    ADMIN_PAGE_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+  const resolved = requiresCurrentAccount ? await resolveAuthenticatedSession(request, "proxy") : null;
+  const session = requiresCurrentAccount ? resolved?.session : await readSessionFromRequest(request);
+  const sessionRole = resolved ? currentUserRole(resolved.user) : session?.role ?? "guest";
 
   if (pathname.startsWith(ADMIN_API_PREFIX) && !isPublicAdminGet && sessionRole !== "admin") {
     const status = session ? 403 : 401;
@@ -71,6 +74,7 @@ export async function proxy(request: NextRequest) {
     return loginResponse;
   }
 
+  requestHeaders.delete("x-michael-authenticated-user-id");
   if (session?.sub) {
     requestHeaders.set("x-michael-authenticated-user-id", session.sub);
   }

@@ -1,3 +1,4 @@
+import { gradingAccessError } from "@/lib/grading-access";
 import { NextResponse } from "next/server";
 import { evaluateAnswer, type AIGradingResult } from "@/lib/ai-grading";
 import { buildGradingInput, makeGradedAnswers } from "@/lib/grading-inputs";
@@ -10,6 +11,9 @@ export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
+  const denied = await gradingAccessError(request);
+  if (denied) return denied;
+
   try {
     const { homeworkSetId, submissionIds, additionalGradingInstructions } = await request.json();
     if (typeof homeworkSetId !== "string" || !homeworkSetId ||
@@ -20,7 +24,7 @@ export async function POST(request: Request) {
 
     const [homework, submission] = await Promise.all([
       getHomeworkSetById(homeworkSetId),
-      getSubmissionById(submissionIds[0]),
+      getSubmissionById(submissionIds[0], true),
     ]);
     if (!homework || !submission) {
       return NextResponse.json({ error: "Homework or submission not found." }, { status: 404 });
@@ -30,6 +34,9 @@ export async function POST(request: Request) {
       if (owner?.id !== homework.id) {
         return NextResponse.json({ error: "Submission not found in this homework." }, { status: 404 });
       }
+    }
+    if (submission.gradingDraft) {
+      return NextResponse.json({ error: "An instructor is already reviewing this submission." }, { status: 409 });
     }
     if (submission.status !== "submitted") {
       return NextResponse.json({ error: "Only submitted, ungraded assignments can be graded." }, { status: 409 });

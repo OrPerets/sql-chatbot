@@ -1,7 +1,6 @@
 import { MongoClient, Db, ServerApiVersion } from 'mongodb';
 
 // Database connection configuration
-const MONGODB_URI = process.env.MONGODB_URI || `mongodb+srv://${process.env.DB_USERNAME || 'sql-admin'}:${process.env.DB_PASSWORD || 'SMff5PqhhoVbX6z7'}@sqlmentor.ydqmecv.mongodb.net/?retryWrites=true&w=majority&appName=SQLMentor`;
 const DB_NAME = process.env.DB_NAME || 'experiment';
 
 // Use globalThis for Vercel serverless - persists across function invocations
@@ -94,6 +93,9 @@ async function logConnectionStats(client: MongoClient): Promise<void> {
  * Uses singleton pattern with connection caching for optimal performance
  */
 export async function connectToDatabase(): Promise<{ client: MongoClient; db: Db }> {
+  const uri = process.env.MONGODB_URI?.trim();
+  if (!uri) throw new Error("MONGODB_URI is required");
+
   // Use globalThis for Vercel serverless - this persists across function invocations
   // Check if we have a cached connection and it's still connected, reuse it
   if (globalThis._mongoClient && globalThis._mongoDb) {
@@ -142,7 +144,7 @@ export async function connectToDatabase(): Promise<{ client: MongoClient; db: Db
       }
       
       // Create new client with optimized settings for M0 cluster
-      const client = new MongoClient(MONGODB_URI, {
+      const client = new MongoClient(uri, {
         serverApi: {
           version: ServerApiVersion.v1,
           strict: true,

@@ -26,12 +26,11 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-exports/chatMessages-archive/chatMessages-streaming-bug-partials-*.jsonl.gz*
-exports/homework-reopen-submission/
 
 # local env files
-.env*.local
 .env
+.env.*
+!.env.example
 
 # vercel
 .vercel
@@ -43,7 +42,7 @@ openai-v4.29.0-beta.1.tgz
 michael-test-app/
 
 # local exports/doc artifacts
-exports/**/*.xlsx
 docs/*.xlsx
 /*.docx
-/output/playwright/
+/exports/
+/output/

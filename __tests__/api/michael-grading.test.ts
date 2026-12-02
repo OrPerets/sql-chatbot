@@ -9,6 +9,7 @@ import { getRenderedQuestionsForStudent } from "@/lib/student-questions";
 import { getSubmissionById, getSubmissionSummaries, saveMichaelGradeIfSubmitted } from "@/lib/submissions";
 import type { HomeworkSet, Question, Submission, SubmissionSummary } from "@/app/homework/types";
 
+jest.mock("@/lib/grading-access", () => ({ gradingAccessError: () => Promise.resolve(null) }));
 jest.mock("@/lib/ai-grading", () => ({ evaluateAnswer: jest.fn() }));
 jest.mock("@/lib/homework", () => ({ getHomeworkSetById: jest.fn() }));
 jest.mock("@/lib/student-questions", () => ({ getRenderedQuestionsForStudent: jest.fn() }));
@@ -172,7 +173,7 @@ it("only updates the unmodified submitted answer snapshot", async () => {
     answers: original.answers,
     updatedAt: original.updatedAt,
     status: "submitted",
-    attemptNumber: 1,
+    attemptNumber: { $in: [1, null] },
   }), { $set: expect.objectContaining({ status: "graded", overallScore: 0 }) });
 });
 
