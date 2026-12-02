@@ -27,18 +27,6 @@ export async function POST(request: Request, { params }: RouteParams) {
           instructorNotes: (sample[1] as any).feedback?.instructorNotes?.substring(0, 100),
           score: (sample[1] as any).feedback?.score,
         });
-      } else {
-        console.warn(`[API Grade] ⚠️ WARNING: Payload has ${Object.keys(payload.answers).length} answers but NONE have instructorNotes!`);
-        // Log all answers to see what we have
-        Object.entries(payload.answers).forEach(([qId, ans]: [string, any]) => {
-          console.log(`[API Grade] Answer ${qId}:`, {
-            hasFeedback: !!ans.feedback,
-            hasInstructorNotes: !!ans.feedback?.instructorNotes,
-            instructorNotes: ans.feedback?.instructorNotes || "(empty)",
-            hasAutoNotes: !!ans.feedback?.autoNotes,
-            score: ans.feedback?.score,
-          });
-        });
       }
     }
     

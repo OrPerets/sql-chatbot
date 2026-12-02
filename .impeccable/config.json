@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "bounce-easing",
+        "value": "cubic-bezier(0.68, -0.55, 0.265, 1.55)",
+        "files": [
+          "app/components/admin/design-tokens.css"
+        ],
+        "createdAt": "2026-12-01T16:58:58.894Z",
+        "reason": "Codex review: the admin stylesheet declares this legacy bounce token and its transition alias; neither is applied to any component."
+      },
+      {
+        "rule": "bounce-easing",
+        "value": "cubic-bezier(0.175, 0.885, 0.32, 1.275)",
+        "files": [
+          "app/components/admin/design-tokens.css"
+        ],
+        "createdAt": "2026-12-01T16:58:58.917Z",
+        "reason": "Codex review: the legacy spring token is declared in this stylesheet and has no consumers."
+      }
+    ]
+  }
+}

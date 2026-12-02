@@ -1,18 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getUsersService } from '@/lib/users';
+import { DEFAULT_ADMIN_EMAILS } from '@/lib/admin-emails';
 import {
   createSessionToken,
   getSessionCookieOptions,
   SESSION_COOKIE_NAME,
 } from '@/lib/session-auth';
 
-const ADMIN_EMAILS = new Set([
-  'liorbs89@gmail.com',
-  'eyalh747@gmail.com',
-  'orperets11@gmail.com',
-  'roeizer@shenkar.ac.il',
-  'r_admin@gmail.com',
-]);
+const ADMIN_EMAILS = new Set<string>(DEFAULT_ADMIN_EMAILS);
 
 export async function POST(request: NextRequest) {
   try {
@@ -73,6 +68,7 @@ export async function POST(request: NextRequest) {
       name: userName,
       firstName: user.firstName,
       lastName: user.lastName,
+      semester: user.semester,
     });
 
     response.cookies.set(SESSION_COOKIE_NAME, sessionToken, getSessionCookieOptions());

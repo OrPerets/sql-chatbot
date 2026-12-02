@@ -4,6 +4,7 @@ import { connectToDatabase, COLLECTIONS } from "../lib/database";
 import { getHomeworkSetById } from "../lib/homework";
 import { getQuestionsByHomeworkSet } from "../lib/questions";
 import { getRenderedQuestionsForStudent } from "../lib/student-questions";
+import { makeMichaelFeedback } from "../lib/grading-inputs";
 import { evaluateSubmission, type AIGradingInput } from "../lib/ai-grading";
 import { buildHomeworkSetIdQuery } from "../lib/homework-set-ids";
 import { getAnswerText, hasAnswerText } from "../app/homework/utils/answers";
@@ -72,7 +73,7 @@ function buildGradingInputs(submission: Submission, questionsById: Map<string, Q
       referenceSql: question.starterSql,
       answerType: "relational_algebra",
       expectedSchema: question.expectedResultSchema || [],
-      maxPoints: question.points || 10,
+      maxPoints: question.points ?? 10,
       rubricCriteria: (question.gradingRubric || []).map((criterion) => ({
         id: criterion.id,
         label: criterion.label,
@@ -191,20 +192,11 @@ async function main() {
       const answer = submission.answers[aiResult.questionId] as SqlAnswer | undefined;
       if (!answer) continue;
 
-      const existingInstructorNotes = answer.feedback?.instructorNotes?.trim() || "";
-      const instructorNotes = options.overwriteNotes
-        ? aiResult.comment
-        : existingInstructorNotes || aiResult.comment;
-
+      const maxPoints = questionsById.get(aiResult.questionId)!.points ?? 10;
+      const feedback = makeMichaelFeedback(answer.feedback, aiResult, maxPoints, options.overwriteNotes);
       updatedAnswers[aiResult.questionId] = {
         ...answer,
-        feedback: {
-          questionId: aiResult.questionId,
-          score: aiResult.score,
-          autoNotes: answer.feedback?.autoNotes || "",
-          instructorNotes,
-          rubricBreakdown: answer.feedback?.rubricBreakdown || [],
-        },
+        feedback: { ...feedback, rubricBreakdown: aiResult.rubricBreakdown ?? answer.feedback?.rubricBreakdown ?? [] },
       };
     }
 

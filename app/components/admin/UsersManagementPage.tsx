@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Coins, KeyRound, PencilLine, Plus, RefreshCw, Search, UserPlus, Users } from "lucide-react";
 
-import { ACADEMIC_SEMESTER_OPTIONS } from "@/lib/academic-period";
+import { ACADEMIC_SEMESTER_OPTIONS, getAcademicSemesterLabel } from "@/lib/academic-period";
 import { useAdminShell } from "./AdminShell";
 import type { Class } from "./types";
 import styles from "./UsersManagementPage.module.css";
@@ -20,7 +20,7 @@ interface UserRecord {
   coins?: number;
   lastActivity?: string;
   year?: number;
-  semester?: number;
+  semester?: number | string | null;
 }
 
 type EditorMode = "add" | "edit" | null;
@@ -31,13 +31,19 @@ const DEFAULT_USER_FORM = {
   lastName: "",
   email: "",
   year: 2026,
-  semester: 2,
+  semester: 2 as number | string,
 };
 
 function getDisplayName(user: UserRecord) {
   const explicit = user.name?.trim();
   if (explicit) return explicit;
   return [user.firstName, user.lastName].filter(Boolean).join(" ").trim() || user.email;
+}
+
+function getSemesterLabel(user: UserRecord) {
+  if (typeof user.semester !== "number") return user.semester ?? "";
+  const label = getAcademicSemesterLabel(user.semester);
+  return user.year ? `${user.year}/${label}` : label;
 }
 
 function buildUserUiKey(user: Omit<UserRecord, "uiKey">, index: number) {
@@ -156,7 +162,8 @@ export default function UsersManagementPage() {
       if (!normalizedSearch) return true;
       return (
         getDisplayName(user).toLowerCase().includes(normalizedSearch) ||
-        user.email.toLowerCase().includes(normalizedSearch)
+        user.email.toLowerCase().includes(normalizedSearch) ||
+        getSemesterLabel(user).toLowerCase().includes(normalizedSearch)
       );
     });
   }, [searchTerm, selectedClass, users]);
@@ -390,7 +397,7 @@ export default function UsersManagementPage() {
           <input
             value={searchTerm}
             onChange={(event) => setSearchTerm(event.target.value)}
-            placeholder="חפש לפי שם או אימייל"
+            placeholder="חפש לפי שם, אימייל או סמסטר"
           />
         </div>
         <div className={styles.toolbarField}>
@@ -499,6 +506,7 @@ export default function UsersManagementPage() {
                   </div>
                   <div className={styles.userCell}>
                     <span className={styles.userName}>{displayName}</span>
+                    <small>סמסטר: {getSemesterLabel(user) || "לא משויך"}</small>
                   </div>
                   <div className={styles.userEmail}>{user.email}</div>
                   <div>
@@ -599,10 +607,16 @@ export default function UsersManagementPage() {
                   <select
                     className={styles.editorInput}
                     value={userForm.semester}
-                    onChange={(event) =>
-                      setUserForm((current) => ({ ...current, semester: Number(event.target.value) }))
-                    }
+                    onChange={(event) => {
+                      const selected = event.target.value;
+                      const option = ACADEMIC_SEMESTER_OPTIONS.find(({ value }) => String(value) === selected);
+                      setUserForm((current) => ({ ...current, semester: option?.value ?? selected }));
+                    }}
                   >
+                    {typeof editingUser?.semester === "string" &&
+                      !ACADEMIC_SEMESTER_OPTIONS.some(({ value }) => String(value) === editingUser.semester) && (
+                        <option value={editingUser.semester}>{editingUser.semester}</option>
+                      )}
                     {ACADEMIC_SEMESTER_OPTIONS.map(({ value, label }) => (
                       <option key={value} value={value}>
                         {label}

@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { DEFAULT_ADMIN_EMAILS } from "@/lib/admin-emails";
 import {
   ArrowUpLeft,
   Bell,
@@ -44,19 +45,12 @@ const LandingPage = () => {
 
       try {
         const user = JSON.parse(storedUser);
-        const adminEmails = [
-          "liorbs89@gmail.com",
-          "eyalh747@gmail.com",
-          "orperets11@gmail.com",
-          "roeizer@shenkar.ac.il",
-          "r_admin@gmail.com",
-        ];
         const normalizedEmail =
-          typeof user?.email === "string" ? user.email.toLowerCase() : "";
+          typeof user?.email === "string" ? user.email.trim().toLowerCase() : "";
         const normalizedRole =
           typeof user?.role === "string" ? user.role.toLowerCase() : "";
         const userIsAdmin =
-          normalizedRole === "admin" || adminEmails.includes(normalizedEmail);
+          normalizedRole === "admin" || DEFAULT_ADMIN_EMAILS.some((email) => email === normalizedEmail);
         setIsAdmin(userIsAdmin);
       } catch (error) {
         console.error("Error parsing user data:", error);

@@ -135,7 +135,7 @@ async function testResendEmailRandomSubmission() {
       const emailSent = await sendEmail({
         to: TEST_EMAIL,
         subject: `[TEST] ${homeworkTitle} הוגש בהצלחה - Michael SQL Assistant`,
-        text: `[TEST EMAIL] ${homeworkTitle} הוגש בהצלחה בקורס בסיסי נתונים.\n\nמצורף קובץ עם התשובות, הערות וציון לכל שאלה.\nתודה על ההגשה!`,
+        text: `[TEST EMAIL] ${homeworkTitle} הוגש בהצלחה בקורס בסיסי נתונים.\n\nבקובץ המצורף מופיעים התשובות והציונים, וכן הערות לשאלות שבהן הופחתו נקודות.\nתודה על ההגשה!`,
         html: `
           <div dir="rtl" style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
             <h2 style="color: #10b981;">[TEST EMAIL] ${homeworkTitle} הוגש בהצלחה</h2>
@@ -147,7 +147,7 @@ async function testResendEmailRandomSubmission() {
             <p>שלום${user.name ? ` ${user.name}` : ''},</p>
             <p>${homeworkTitle} הוגש בהצלחה בקורס בסיסי נתונים.</p>
             <p>ההגשה ננעלה ועפ״י תקנון שנקר, ואינה ניתנת לעריכה נוספת.</p>
-            <p>הקובץ המצורף כולל את כל התשובות שנשלחו, יחד עם הערות וציון לכל שאלה שנבדקה.</p>
+            <p>הקובץ המצורף כולל את התשובות, את הציון לכל שאלה שנבדקה והערות לשאלות שבהן הופחתו נקודות.</p>
             <p>תודה על ההגשה!</p>
             <hr style="margin: 20px 0; border: none; border-top: 1px solid #e2e8f0;">
             <p style="font-size: 12px; color: #666;">Michael SQL Assistant Team</p>

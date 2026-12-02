@@ -19,14 +19,15 @@ export default function HomeworkLayoutClient({
 
   const isBuilderRoute = pathname?.startsWith("/homework/builder");
   const isQuestionsRoute = pathname?.startsWith("/homework/questions");
+  const isGradingPage = /^\/homework\/builder\/[^/]+\/grade\/?$/.test(pathname ?? "");
   const showAdminHeader = isBuilderRoute || isQuestionsRoute;
 
   return (
     <HomeworkLocaleProvider initialLocale={initialLocale}>
       <HomeworkQueryProvider>
         <div className={`${styles.adminContainer} ${!showAdminHeader ? styles.runnerLayout : ""}`}>
-          {showAdminHeader && <HomeworkHeader />}
-          <main className={`${styles.mainContent} ${!showAdminHeader ? styles.runnerMainContent : ""}`}>
+          {showAdminHeader && !isGradingPage && <HomeworkHeader />}
+          <main className={`${isGradingPage ? styles.gradingMain : styles.mainContent} ${!showAdminHeader ? styles.runnerMainContent : ""}`}>
             {children}
           </main>
         </div>

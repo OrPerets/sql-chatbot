@@ -4,4 +4,5 @@ export const DEFAULT_ADMIN_EMAILS = [
   "orperets11@gmail.com",
   "roeizer@shenkar.ac.il",
   "r_admin@gmail.com",
+  "danielto@mail.tau.ac.il",
 ] as const;

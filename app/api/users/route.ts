@@ -65,7 +65,7 @@ export async function POST(request: Request) {
     }
     
     // Otherwise, treat as password update request
-    const emails = body.emails || body.email
+    let emails = body.emails || body.email
     const password = body.password
     if (!emails || !password) {
       return NextResponse.json({ error: 'emails/email and password are required' }, { status: 400 })
@@ -81,6 +81,7 @@ export async function POST(request: Request) {
       if (!existingUser || existingUser.password !== body.currentPassword || body.currentPassword !== 'shenkar') {
         return NextResponse.json({ error: 'Invalid password change request' }, { status: 403 })
       }
+      emails = existingUser.email
     }
 
     const result = await updatePassword(emails, password)

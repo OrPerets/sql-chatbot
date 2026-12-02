@@ -8,6 +8,13 @@ import type { HomeworkSet, Question, QuestionTemplate } from '@/app/homework/typ
 
 const BATCH_CONCURRENCY = 4;
 
+export type AssignedQuestion = Question & { sourceQuestionId?: string };
+
+interface StudentQuestionOptions {
+  createMissingInstances?: boolean;
+  answerQuestionIds?: string[];
+}
+
 export class HomeworkSetNotFoundError extends Error {
   constructor(setId: string) {
     super(`Homework set not found: ${setId}`);
@@ -122,7 +129,8 @@ async function getRenderedQuestionsFromContext(
   context: StudentQuestionsContext,
   setId: string,
   studentId: string,
-): Promise<Question[]> {
+  { createMissingInstances = true, answerQuestionIds }: StudentQuestionOptions = {},
+): Promise<AssignedQuestion[]> {
   const { generator, homeworkSet, regularQuestions } = context;
 
   if (regularQuestions.length > 0) {
@@ -132,11 +140,12 @@ async function getRenderedQuestionsFromContext(
 
     if (templateQuestions.length > 0) {
       const templateService = await getTemplateService();
-      const uniqueTemplateIds = Array.from(new Set(templateQuestions.map((question) => question.templateId!)));
-
-      for (const templateId of uniqueTemplateIds) {
-        const seed = `${setId}-${templateId}-${studentId}`;
-        await templateService.instantiateQuestion(templateId, studentId, setId, seed);
+      if (createMissingInstances) {
+        const uniqueTemplateIds = new Set(templateQuestions.map((question) => question.templateId!));
+        for (const templateId of uniqueTemplateIds) {
+          const seed = `${setId}-${templateId}-${studentId}`;
+          await templateService.instantiateQuestion(templateId, studentId, setId, seed);
+        }
       }
 
       const studentQuestions = await generator.getQuestionsForStudent(setId, studentId);
@@ -148,16 +157,21 @@ async function getRenderedQuestionsFromContext(
       const templates = await templateService.getTemplates();
 
       return regularQuestions.map((question) => {
-        if (isInlineParameterizedQuestion(question)) {
+        const instance = question.templateId && !isInlineParameterizedQuestion(question)
+          ? questionsByTemplateId.get(question.templateId) : undefined;
+        // Older submissions used the regular question ID and its rendered wording.
+        if (!instance || (question.id !== instance.id && answerQuestionIds?.includes(question.id))) {
           return renderQuestionForStudent(question, { homeworkSetId: setId, studentId, templates });
         }
-
-        if (!question.templateId) {
-          return renderQuestionForStudent(question, { homeworkSetId: setId, studentId, templates });
-        }
-
-        return questionsByTemplateId.get(question.templateId)
-          ?? renderQuestionForStudent(question, { homeworkSetId: setId, studentId, templates });
+        return {
+          ...instance,
+          ...(!createMissingInstances && { sourceQuestionId: question.id }),
+          ...(question.gradingPolicy && {
+            gradingPolicy: question.gradingPolicy,
+            points: question.points,
+            gradingRubric: question.gradingRubric,
+          }),
+        };
       });
     }
 
@@ -171,7 +185,7 @@ async function getRenderedQuestionsFromContext(
 
   const isParametric = homeworkSet.questionOrder && homeworkSet.questionOrder.length > 0;
 
-  if (isParametric) {
+  if (isParametric && createMissingInstances) {
     const templateService = await getTemplateService();
     const errors: string[] = [];
 
@@ -197,9 +211,13 @@ async function getRenderedQuestionsFromContext(
     : questions;
 }
 
-export async function getRenderedQuestionsForStudent(setId: string, studentId: string): Promise<Question[]> {
+export async function getRenderedQuestionsForStudent(
+  setId: string,
+  studentId: string,
+  options: StudentQuestionOptions = {},
+): Promise<AssignedQuestion[]> {
   const context = await getStudentQuestionsContext(setId);
-  return getRenderedQuestionsFromContext(context, setId, studentId);
+  return getRenderedQuestionsFromContext(context, setId, studentId, options);
 }
 
 export async function getRenderedQuestionsForStudents(

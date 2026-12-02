@@ -40,6 +40,7 @@ export interface Question {
   datasetId?: string;
   maxAttempts: number;
   points: number;
+  gradingPolicy?: "hw1-2026-11-24-weighted";
   evaluationMode?: "auto" | "manual" | "custom";
   // Parametric question fields
   isTemplate?: boolean;
@@ -95,11 +96,29 @@ export interface FeedbackEntry {
   comments?: string;
 }
 
+export interface FeedbackScoreAdjustment {
+  policy: "hw1-2026-11-24-weighted";
+  originalScore: number;
+  originalMax: 10;
+  weightedScore: number;
+  maxPoints: number;
+  deduction: number;
+}
+
 export interface Feedback {
   questionId: string;
   score: number;
   autoNotes?: string;
   instructorNotes?: string;
+  instructorNotesSource?: "instructor" | "michael";
+  scoreAdjustment?: FeedbackScoreAdjustment;
+  michaelEvaluation?: {
+    score: number;
+    comment: string;
+    confidence: number;
+    queryCorrectness: number;
+    outputCorrectness: number;
+  };
   rubricBreakdown: FeedbackEntry[];
 }
 

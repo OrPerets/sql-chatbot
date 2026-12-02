@@ -43,8 +43,8 @@ describe("excel export regression", () => {
     const buffer = await generateHomeworkGradesExcelBuffer({
       homeworkTitle: "HW 3",
       questions: [
-        { id: "q1", text: "Q1", type: "text" } as any,
-        { id: "q2", text: "Q2", type: "text" } as any,
+        { id: "q1", text: "Q1", type: "text", points: 50 } as any,
+        { id: "q2", text: "Q2", type: "text", points: 50 } as any,
       ],
       submissions: [
         {
@@ -69,8 +69,8 @@ describe("excel export regression", () => {
     const workbook = buildHomeworkGradesWorkbook({
       homeworkTitle: "HW 3",
       questions: [
-        { id: "q1", text: "Q1", type: "text" } as any,
-        { id: "q2", text: "Q2", type: "text" } as any,
+        { id: "q1", text: "Q1", type: "text", points: 50 } as any,
+        { id: "q2", text: "Q2", type: "text", points: 50 } as any,
       ],
       submissions: [
         {
@@ -113,7 +113,7 @@ describe("excel export regression", () => {
       40,
       "good",
       50,
-      "great",
+      "",
       90,
     ]);
 

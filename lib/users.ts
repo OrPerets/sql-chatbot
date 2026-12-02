@@ -19,7 +19,7 @@ export interface UserModel {
   password?: string
   role?: string
   year?: number
-  semester?: number
+  semester?: number | string | null
   [key: string]: any
 }
 
@@ -30,7 +30,7 @@ export interface CreateUserInput {
   password?: string
   isFirst?: boolean
   year?: number
-  semester?: number
+  semester?: number | string
 }
 
 export interface UpdateUserInput {
@@ -38,7 +38,17 @@ export interface UpdateUserInput {
   lastName?: string
   email?: string
   year?: number
-  semester?: number
+  semester?: number | string
+}
+
+function getUserPeriodFields(input: Pick<UpdateUserInput, 'year' | 'semester'>) {
+  if (typeof input.semester === 'string') {
+    const semester = input.semester.trim()
+    if (input.year === undefined || !/^\d+$/.test(semester)) {
+      return { semester: semester || null }
+    }
+  }
+  return normalizeAcademicPeriodInput(input)
 }
 
 export interface PasswordResetToken {
@@ -74,7 +84,7 @@ export class UsersService {
       }
 
       // Create user document
-      const period = normalizeAcademicPeriodInput(userData)
+      const period = getUserPeriodFields(userData)
       const newUser = {
         email: userData.email,
         firstName: userData.firstName,
@@ -82,7 +92,7 @@ export class UsersService {
         password: userData.password || 'shenkar',
         isFirst: userData.isFirst !== undefined ? userData.isFirst : true,
         name: `${userData.firstName} ${userData.lastName}`, // Combine for compatibility
-        ...(period ? { year: period.year, semester: period.semester } : {}),
+        ...(period?.semester != null ? period : {}),
       }
 
       const result = await db.collection<UserModel>(COLLECTIONS.USERS).insertOne(newUser as any)
@@ -127,11 +137,7 @@ export class UsersService {
       if (userData.email !== undefined && userData.email !== email) {
         updateData.email = userData.email
       }
-      const period = normalizeAcademicPeriodInput(userData)
-      if (period) {
-        updateData.year = period.year
-        updateData.semester = period.semester
-      }
+      Object.assign(updateData, getUserPeriodFields(userData))
 
       // Update name field if firstName or lastName changed
       if (userData.firstName !== undefined || userData.lastName !== undefined) {
@@ -149,9 +155,14 @@ export class UsersService {
   }
 
   async getUserByEmail(email: string): Promise<UserModel | null> {
+    const normalizedEmail = email.trim().toLowerCase()
+    if (!normalizedEmail) return null
     return executeWithRetry(async (db) => {
-      const user = await db.collection<UserModel>(COLLECTIONS.USERS).findOne({ email })
-      return user || null
+      const users = db.collection<UserModel>(COLLECTIONS.USERS)
+      const user = await users.findOne({ email: normalizedEmail })
+      if (user) return user
+      const escaped = normalizedEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      return users.findOne({ email: new RegExp('^\\s*' + escaped + '\\s*$', 'i') })
     })
   }
 
