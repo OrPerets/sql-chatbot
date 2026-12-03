@@ -79,18 +79,7 @@ export function MetadataStep({ value, onChange, onNext, isInitializing }: Metada
               onChange={(event) => onChange({ ...value, availableUntil: event.target.value })}
             />
           </div>
-          <div className={styles.field}>
-            <label htmlFor="visibility">{t("builder.metadata.visibility")}</label>
-            <select
-              id="visibility"
-              value={value.visibility}
-              onChange={(event) => onChange({ ...value, visibility: event.target.value as MetadataDraft["visibility"] })}
-            >
-              <option value="draft">{t("builder.dashboard.filter.draft")}</option>
-              <option value="published">{t("builder.dashboard.filter.published")}</option>
-              <option value="archived">{t("builder.dashboard.filter.archived")}</option>
-            </select>
-          </div>
+
         </div>
         {hasAvailabilityWindow && !hasValidWindow && (
           <p className={styles.validationMessage}>זמן הפתיחה חייב להיות לפני זמן הסגירה כדי להמשיך.</p>

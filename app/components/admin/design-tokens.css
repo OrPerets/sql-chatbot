@@ -289,21 +289,47 @@
   --touch-target-min: 44px;
 }
 
+/* The lecturer shell and its portal use the same light surfaces as sign-in. */
+[data-lecturer-theme] {
+  color-scheme: light;
+  --brand-primary: var(--michael-blue);
+  --brand-secondary: var(--michael-blue-deep);
+  --brand-accent: var(--michael-cyan);
+  --color-primary-50: var(--hw-primary-50);
+  --color-primary-100: var(--hw-primary-100);
+  --color-primary-200: var(--hw-primary-200);
+  --color-primary-300: var(--hw-primary-300);
+  --color-primary-400: var(--hw-primary-400);
+  --color-primary-500: var(--hw-primary-500);
+  --color-primary-600: var(--hw-primary-600);
+  --color-primary-700: var(--michael-blue);
+  --color-primary-800: var(--hw-primary-800);
+  --color-primary-900: var(--michael-blue-deep);
+  --color-neutral-0: #fff;
+  --color-neutral-50: #f8fafc;
+  --color-neutral-100: #f1f5f9;
+  --color-neutral-900: #0f172a;
+  --sidebar-background: var(--color-neutral-0);
+  --header-background: var(--color-neutral-0);
+  --card-background: var(--color-neutral-0);
+  --input-background: var(--color-neutral-0);
+  --input-background-disabled: var(--color-neutral-100);
+  --input-border-focus: var(--michael-blue);
+  --table-header-background: var(--color-neutral-50);
+  --table-row-hover: var(--color-primary-50);
+  --gradient-primary: var(--michael-action-gradient);
+  --gradient-primary-hover: var(--michael-gradient-hover);
+  --gradient-surface: linear-gradient(135deg, white, var(--color-primary-50));
+  --gradient-backdrop: linear-gradient(180deg, var(--color-primary-50), var(--color-neutral-50));
+  --focus-ring: 0 0 0 3px rgb(29 78 216 / 30%);
+}
+
 /* ==== UTILITY CLASSES ==== */
 
 /* Typography */
-.text-brand {
-  background: var(--gradient-primary);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
+.text-brand,
 .text-gradient {
-  background: var(--gradient-primary);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: var(--brand-primary);
 }
 
 /* Interactive States */

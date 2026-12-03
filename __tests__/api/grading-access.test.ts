@@ -24,7 +24,7 @@ import { POST as legacyWrite } from "@/app/api/submissions/[setId]/route";
 import { POST as sql } from "@/app/api/sql/execute/route";
 import { reopenHomeworkSubmission } from "@/lib/admin-homework-management";
 import { evaluateAnswer } from "@/lib/ai-grading";
-import { connectToDatabase } from "@/lib/database";
+import { connectToDatabase, executeWithRetry } from "@/lib/database";
 import { getHomeworkSetById } from "@/lib/homework";
 import { createSessionToken, SESSION_COOKIE_NAME } from "@/lib/session-auth";
 import { getSubmissionById, getSubmissionForStudent, getSubmissionSummaries, getSubmissionsService, getSubmissionsByHomeworkSet, gradeSubmission, gradeSubmissions, saveSubmissionDraft, submitSubmission, executeSqlForSubmission } from "@/lib/submissions";
@@ -41,7 +41,7 @@ jest.mock("@/lib/admin-homework-management", () => ({ reopenHomeworkSubmission: 
 jest.mock("@/lib/submissions");
 jest.mock("@/lib/homework");
 jest.mock("@/lib/ai-grading", () => ({ evaluateAnswer: jest.fn() }));
-jest.mock("@/lib/database", () => ({ connectToDatabase: jest.fn(), COLLECTIONS: {} }));
+jest.mock("@/lib/database", () => ({ connectToDatabase: jest.fn(), executeWithRetry: jest.fn(), COLLECTIONS: {} }));
 jest.mock("@/lib/ai-analysis", () => ({ getAIAnalysisService: jest.fn() }));
 jest.mock("@/lib/analysis-service", () => ({ getAnalysisService: jest.fn() }));
 jest.mock("@/lib/excel-export", () => ({ generateHomeworkGradesExcelBuffer: jest.fn() }));
@@ -117,7 +117,37 @@ it.each(["instructor", "admin"] as const)("allows %s to review, grade, preview a
   expect((await applyGrade(await requestFor(role, "/", { homeworkSetId: "hw", submissionIds: ["sub"] }))).status).toBe(404);
   expect((await previewGrade(await requestFor(role, "/", { homeworkSetId: "hw", questionId: "q" }))).status).toBe(404);
   expect(getHomeworkSetById).toHaveBeenCalledTimes(2);
-  expect(getSubmissionSummaries).toHaveBeenCalledWith("hw");
+  expect(getSubmissionSummaries).toHaveBeenCalledWith("hw", undefined);
+});
+
+it("uses the selected cohort for grading lists, preview samples, and detailed exports", async () => {
+  jest.mocked(executeWithRetry).mockResolvedValue({ attempts: [{ id: "current" }] });
+  jest.mocked(getSubmissionSummaries).mockResolvedValue([]);
+  jest.mocked(getSubmissionsByHomeworkSet).mockResolvedValue([]);
+  const scope = "/?role=builder&year=2026&semester=2";
+  expect((await submissions(await requestFor("instructor", scope), set)).status).toBe(200);
+  expect((await submissions(await requestFor("instructor", scope + "&include=details"), set)).status).toBe(200);
+  expect((await publishGrades(await requestFor("instructor", scope, {}), set)).status).toBe(200);
+  await previewGrade(await requestFor("instructor", scope, { homeworkSetId: "hw", questionId: "q" }));
+  expect(getSubmissionSummaries).toHaveBeenCalledTimes(3);
+  for (const [, cohort] of jest.mocked(getSubmissionSummaries).mock.calls) expect(cohort).toEqual(new Set(["current"]));
+  expect(getSubmissionsByHomeworkSet).toHaveBeenCalledWith("hw", false, new Set(["current"]));
+  expect((await submissions(await requestFor("instructor", "/?role=builder&year=2026"), set)).status).toBe(400);
+});
+
+it("rejects stale scoped submission links and edits before individual or batch grading begins", async () => {
+  jest.mocked(executeWithRetry).mockResolvedValue({ attempts: [{ id: "current" }] });
+  const url = "/?setId=hw&year=2026&semester=2";
+  const draft = { action: "draft", expectedStatus: "submitted", expectedUpdatedAt: null, attemptNumber: 1, feedback: {} };
+  expect((await review(await requestFor("instructor", url + "&releasePreview=1"), submission)).status).toBe(404);
+  expect((await gradeOne(await requestFor("instructor", url, draft), submission)).status).toBe(404);
+  expect((await gradeBatch(await requestFor("instructor", url, { updates: [
+    { submissionId: "current", updates: draft }, { submissionId: "sub", updates: draft },
+  ] }))).status).toBe(404);
+  expect((await applyGrade(await requestFor("instructor", url, { homeworkSetId: "hw", submissionIds: ["sub"] }))).status).toBe(404);
+  for (const operation of [getSubmissionById, gradeSubmission, gradeSubmissions, evaluateAnswer]) {
+    expect(operation).not.toHaveBeenCalled();
+  }
 });
 
 it("retains the runner's own submission read", async () => {

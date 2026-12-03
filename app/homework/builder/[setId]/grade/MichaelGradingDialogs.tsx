@@ -33,7 +33,7 @@ export interface MichaelPreviewResponse {
   errors?: string[];
 }
 
-function GradingDialog({
+export function GradingDialog({
   title,
   onClose,
   children,
@@ -138,7 +138,7 @@ export function MichaelApplyDialog({
 }) {
   const en = useHomeworkLocale().direction === "ltr";
   return (
-    <GradingDialog title={en ? "Apply Michael’s grades" : "החלת הציונים של מיכאל"} onClose={onClose}>
+    <GradingDialog title={en ? "Prepare private suggestions" : "הכנת טיוטות בדיקה פרטיות"} onClose={onClose}>
       <div className={s.dialogBody}>
         <div className={s.applyCount}>
           <strong>{count}</strong>
@@ -146,8 +146,8 @@ export function MichaelApplyDialog({
         </div>
         <p>
           {en
-            ? "Each grade and its feedback are saved when Michael finishes that submission. Keep this page open until grading is complete."
-            : "הציון והמשוב נשמרים בסיום הבדיקה של כל הגשה. יש להשאיר את הדף פתוח עד לסיום הבדיקה."}
+            ? "Michael saves a private suggestion for each submission. Review the answers before releasing feedback. Keep this page open while suggestions are prepared."
+            : "מיכאל ישמור הצעות לבדיקה בטיוטה פרטית. לאחר בדיקת התשובות אפשר לפרסם משוב לכל סטודנט. יש להשאיר את הדף פתוח עד לסיום."}
         </p>
         <Instructions value={instructions} onChange={onInstructions} />
       </div>
@@ -156,7 +156,7 @@ export function MichaelApplyDialog({
           {en ? "Cancel" : "ביטול"}
         </button>
         <button type="button" className={s.primary} disabled={busy || count === 0} onClick={onApply}>
-          {en ? "Grade and save" : "בדיקה ושמירת ציונים"}
+          {en ? "Prepare drafts" : "הכנת טיוטות"}
         </button>
       </footer>
     </GradingDialog>

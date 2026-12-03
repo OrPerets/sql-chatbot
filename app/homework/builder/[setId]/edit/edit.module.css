@@ -18,7 +18,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: #667eea;
+  color: var(--michael-blue);
   text-decoration: none;
   font-size: 0.82rem;
   font-weight: 600;
@@ -27,7 +27,7 @@
 }
 
 .breadcrumb:hover {
-  color: #4c63d2;
+  color: var(--michael-blue-deep);
 }
 
 .breadcrumb svg {
@@ -46,7 +46,7 @@
 }
 
 .headerIcon {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: var(--michael-action-gradient);
   color: white;
   width: 36px;
   height: 36px;
@@ -129,7 +129,7 @@
   width: 28px;
   height: 28px;
   border: 3px solid #e2e8f0;
-  border-top-color: #667eea;
+  border-top-color: var(--michael-blue);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }

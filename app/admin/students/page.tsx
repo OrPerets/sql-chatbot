@@ -1,10 +1,6 @@
 import AdminShell from "@/app/components/admin/AdminShell";
-import StudentProfiles from "@/app/components/admin/StudentProfiles";
+import StudentsWorkspace from "@/app/components/admin/StudentsWorkspace";
 
 export default function AdminStudentsPage() {
-  return (
-    <AdminShell>
-      <StudentProfiles />
-    </AdminShell>
-  );
+  return <AdminShell><StudentsWorkspace /></AdminShell>;
 }

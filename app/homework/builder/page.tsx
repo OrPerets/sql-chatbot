@@ -2,23 +2,9 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  Plus,
-  Edit3,
-  Eye,
-  GraduationCap,
-  CheckCircle,
-  Clock,
-  AlertCircle,
-  Archive,
-  Send,
-  Copy,
-  ExternalLink,
-  FileText,
-  BarChart3,
-  CalendarRange,
-  Users,
-} from "lucide-react";
+import { useOptionalAdminShell } from "@/app/components/admin/AdminShell";
+import { assignmentRosterHref } from "./components/roster-navigation";
+import { Plus, Edit3, Eye, GraduationCap, CheckCircle, Clock, AlertCircle, Archive, Send, Copy, ExternalLink, CalendarRange, Users } from "lucide-react";
 import { useHomeworkSets } from "@/app/homework/hooks/useHomeworkSets";
 import type { HomeworkAvailabilityInfo, HomeworkSummary } from "@/app/homework/types";
 import styles from "./dashboard.module.css";
@@ -69,9 +55,10 @@ function groupByStatus(items: BuilderHomeworkSummary[]) {
 }
 
 export default function BuilderDashboardPage() {
+  const shell = useOptionalAdminShell();
   const [activeFilter, setActiveFilter] = useState<BuilderDashboardStatus | "all">("all");
   const [copiedSetId, setCopiedSetId] = useState<string | null>(null);
-  const { data, isLoading, error } = useHomeworkSets({ role: "builder" });
+  const { data, isLoading, error } = useHomeworkSets({ role: "builder", pageSize: 1000 });
   const { t, formatNumber, formatDateTime, direction } = useHomeworkLocale();
 
   const allItems = useMemo(() => (data?.items ?? []) as BuilderHomeworkSummary[], [data?.items]);
@@ -81,18 +68,11 @@ export default function BuilderDashboardPage() {
     [activeFilter, allItems, grouped],
   );
   const totalCount = allItems.length;
-  const totalSubmissions = useMemo(
-    () => allItems.reduce((sum, set) => sum + set.submissionCount, 0),
-    [allItems],
-  );
-  const openCount = grouped.open.length;
-  const avgScoreAcrossSets = useMemo(() => {
-    const scored = allItems.filter((set) => typeof set.averageScore === "number");
-    if (scored.length === 0) return null;
-    const average = scored.reduce((sum, set) => sum + (set.averageScore ?? 0), 0) / scored.length;
-    return Math.round(average);
-  }, [allItems]);
-
+  const builderAction = (setId: string, action: string) => {
+    const params = new URLSearchParams(action === "grade" ? shell?.academicPeriodQuery : undefined);
+    params.set("returnTo", assignmentRosterHref(setId));
+    return `/homework/builder/${encodeURIComponent(setId)}/${action}?${params}`;
+  };
   const handleCopyLink = async (setId: string) => {
     const entryUrl = `${window.location.origin}/homework/start/${setId}`;
     await navigator.clipboard.writeText(entryUrl);
@@ -108,7 +88,7 @@ export default function BuilderDashboardPage() {
       <header className={styles.header}>
         <div className={styles.headerText}>
           <h1>{t("builder.dashboard.title")}</h1>
-          <p>{t("builder.dashboard.subtitle")}</p>
+
         </div>
         <Link href="/homework/builder/create" className={styles.createButton}>
           <Plus size={18} />
@@ -116,49 +96,6 @@ export default function BuilderDashboardPage() {
         </Link>
       </header>
 
-      {/* Stats row */}
-      <div className={styles.statsRow}>
-        <div className={styles.stat}>
-          <div className={styles.statIcon}>
-            <FileText size={18} />
-          </div>
-          <div>
-            <span className={styles.statValue}>{formatNumber(totalCount)}</span>
-            <span className={styles.statLabel}>{t("builder.dashboard.stats.total")}</span>
-          </div>
-        </div>
-        <div className={styles.stat}>
-          <div className={`${styles.statIcon} ${styles.statIconOpen}`}>
-            <CheckCircle size={18} />
-          </div>
-          <div>
-            <span className={styles.statValue}>{formatNumber(openCount)}</span>
-            <span className={styles.statLabel}>{t("builder.dashboard.stats.open")}</span>
-          </div>
-        </div>
-        <div className={styles.stat}>
-          <div className={`${styles.statIcon} ${styles.statIconSubmissions}`}>
-            <Users size={18} />
-          </div>
-          <div>
-            <span className={styles.statValue}>{formatNumber(totalSubmissions)}</span>
-            <span className={styles.statLabel}>{t("builder.dashboard.stats.submissions")}</span>
-          </div>
-        </div>
-        <div className={styles.stat}>
-          <div className={`${styles.statIcon} ${styles.statIconAvg}`}>
-            <BarChart3 size={18} />
-          </div>
-          <div>
-            <span className={styles.statValue}>
-              {avgScoreAcrossSets === null ? "—" : `${formatNumber(avgScoreAcrossSets)}%`}
-            </span>
-            <span className={styles.statLabel}>{t("builder.dashboard.stats.average")}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Filter bar */}
       <div className={styles.filterBar}>
         <button
           type="button"
@@ -226,7 +163,7 @@ export default function BuilderDashboardPage() {
                   <dd>{formatNumber(set.draftQuestionCount)}</dd>
                 </div>
                 <div className={styles.metaCell}>
-                  <dt>{t("builder.dashboard.card.submissions")}</dt>
+                  <dt>הגשות שנבדקו</dt>
                   <dd>{formatNumber(set.submissionCount)}</dd>
                 </div>
                 <div className={styles.metaCell}>
@@ -251,31 +188,19 @@ export default function BuilderDashboardPage() {
                 </span>
               </div>
 
-              {/* Student link + copy */}
-              <div className={styles.cardLinkRow}>
-                <Link href={`/homework/start/${set.id}`} className={styles.studentLink}>
-                  <ExternalLink size={13} />
-                  {t("builder.dashboard.card.studentLink")}
-                </Link>
-                <button type="button" className={styles.copyBtn} onClick={() => handleCopyLink(set.id)}>
-                  <Copy size={13} />
-                  {copiedSetId === set.id ? t("builder.dashboard.card.copied") : t("builder.dashboard.card.copy")}
-                </button>
-              </div>
-
-              {/* Action buttons */}
               <div className={styles.cardActions}>
-                {cardActions.map(({ key, icon: Icon, isPrimary }) => (
-                  <Link
-                    key={key}
-                    href={`/homework/builder/${set.id}/${key}`}
-                    className={isPrimary ? `${styles.actionBtn} ${styles.actionPrimary}` : styles.actionBtn}
-                    aria-label={t(`builder.dashboard.card.${key}.aria`, { title: set.title })}
-                  >
-                    <Icon size={15} />
-                    {t(`builder.dashboard.card.${key}`)}
-                  </Link>
-                ))}
+                <Link href={set.published ? assignmentRosterHref(set.id) : `/homework/builder/${set.id}/edit`} className={`${styles.actionBtn} ${styles.actionPrimary}`}>
+                  {set.published ? <Users size={16}/> : <Edit3 size={16}/>} {set.published ? "הגשות" : "המשך עריכה"}
+                </Link>
+                <details className={styles.otherActions}>
+                  <summary>פעולות נוספות</summary>
+                  <div>
+                    {cardActions.map(({key, icon:Icon}) => <Link key={key} href={builderAction(set.id,key)}><Icon size={15}/>{t(`builder.dashboard.card.${key}`)}</Link>)}
+                    <Link href={`/homework/builder/${set.id}/preview?returnTo=${encodeURIComponent(assignmentRosterHref(set.id))}`}><Eye size={15}/>תצוגת סטודנט</Link>
+                    {set.published && <><Link href={`/homework/start/${set.id}`}><ExternalLink size={15}/>{t("builder.dashboard.card.studentLink")}</Link>
+                    <button type="button" onClick={() => handleCopyLink(set.id)}><Copy size={15}/>{copiedSetId === set.id ? t("builder.dashboard.card.copied") : t("builder.dashboard.card.copy")}</button></>}
+                  </div>
+                </details>
               </div>
             </article>
           );

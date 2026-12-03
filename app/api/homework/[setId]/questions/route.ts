@@ -1,3 +1,5 @@
+import { gradingAccessError } from "@/lib/grading-access";
+import { getLecturerPreviewQuestions } from "@/lib/student-questions";
 import { NextResponse } from "next/server";
 import {
   getQuestionsByHomeworkSet,
@@ -10,10 +12,16 @@ interface RouteParams {
   params: Promise<{ setId: string }>;
 }
 
-export async function GET(_request: Request, { params }: RouteParams) {
+export async function GET(request: Request, { params }: RouteParams) {
   try {
     const { setId } = await params;
+    const gradingCatalog = new URL(request.url).searchParams.get("gradingCatalog") === "1";
+    if (gradingCatalog) {
+      const denied = await gradingAccessError(request);
+      if (denied) return denied;
+    }
     const questions = await getQuestionsByHomeworkSet(setId);
+    if (gradingCatalog && !questions.length) return NextResponse.json(await getLecturerPreviewQuestions(setId));
     return NextResponse.json(questions);
   } catch (error) {
     console.error('Error fetching questions:', error);

@@ -4,13 +4,16 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, BookOpenCheck, CalendarDays, ChartColumn, CheckCheck, ClipboardCheck, Clock3, Download, FilePenLine, FileQuestion, FolderOpen, GraduationCap, Keyboard, ListChecks, LoaderCircle, MoreHorizontal, Send, Sparkles, UsersRound } from "lucide-react";
 import { useHomeworkLocale } from "@/app/homework/context/HomeworkLocaleProvider";
+import { formatAcademicPeriodLabel, type AcademicPeriod } from "@/lib/academic-period";
 import type { HomeworkSet } from "@/app/homework/types";
 import css from "./grade-workspace.module.css";
 
 type Mode = "student" | "question" | "insights";
 
 interface Props {
+  period?: AcademicPeriod;
   homework: HomeworkSet;
+  returnTo?: string;
   hasUnsavedEdits: boolean;
   activeMode: Mode;
   onMode: (mode: Mode) => void;
@@ -34,8 +37,8 @@ interface Props {
 }
 
 const copy = {
-  he: { brand: "מיכאל", studio: "סביבת המרצה", admin: "לוח הניהול", assignments: "מטלות", workspace: "בדיקת הגשות", course: "קורס", due: "מועד הגשה", questions: "שאלות", preview: "תצוגה מקדימה עם מיכאל", grade: "בדיקת הגשות עם מיכאל", export: "ייצוא לאקסל", exporting: "מייצא…", more: "פעולות נוספות", publish: "בדיקת סטטוס הציונים", keys: "קיצורי מקלדת", progress: "התקדמות הבדיקה", reviewed: "הגשות שנבדקו", pending: "ממתינות לבדיקה", drafts: "טיוטות", average: "ציון ממוצע", student: "לפי סטודנט", question: "לפי שאלה", insights: "ניתוח ציונים", navigation: "תצוגת הבדיקה", grading: "בודק הגשות", nonePending: "כל ההגשות נבדקו", noSubmissions: "טרם הוגשו תשובות" },
-  en: { brand: "Michael", studio: "Instructor workspace", admin: "Admin dashboard", assignments: "Assignments", workspace: "Grading", course: "Course", due: "Due", questions: "questions", preview: "Preview with Michael", grade: "Grade with Michael", export: "Export to Excel", exporting: "Exporting…", more: "More actions", publish: "Check finalized grades", keys: "Keyboard shortcuts", progress: "Grading progress", reviewed: "submissions graded", pending: "Awaiting review", drafts: "Drafts", average: "Average grade", student: "By student", question: "By question", insights: "Grade insights", navigation: "Grading view", grading: "Grading submissions", nonePending: "All submissions graded", noSubmissions: "No submissions yet" },
+  he: { brand: "מייקל", studio: "סביבת המרצה", admin: "לוח הניהול", assignments: "מטלות", workspace: "בדיקת הגשות", course: "קורס", due: "מועד הגשה", questions: "שאלות", preview: "תצוגה מקדימה עם מיכאל", grade: "הכנת הצעות עם מיכאל", export: "ייצוא לאקסל", exporting: "מייצא…", more: "פעולות נוספות", publish: "בדיקת סטטוס הציונים", keys: "קיצורי מקלדת", progress: "התקדמות הבדיקה", reviewed: "הגשות שנבדקו", pending: "ממתינות לבדיקה", drafts: "טיוטות סטודנטים", average: "ציון ממוצע", student: "לפי סטודנט", question: "לפי שאלה", insights: "ניתוח ציונים", navigation: "תצוגת הבדיקה", grading: "מכין הצעות", nonePending: "כל ההגשות נבדקו", noSubmissions: "טרם הוגשו תשובות" },
+  en: { brand: "Michael", studio: "Instructor workspace", admin: "Admin dashboard", assignments: "Assignments", workspace: "Grading", course: "Course", due: "Due", questions: "questions", preview: "Preview with Michael", grade: "Prepare suggestions", export: "Export to Excel", exporting: "Exporting…", more: "More actions", publish: "Check finalized grades", keys: "Keyboard shortcuts", progress: "Grading progress", reviewed: "submissions graded", pending: "Awaiting review", drafts: "Student drafts", average: "Average grade", student: "By student", question: "By question", insights: "Grade insights", navigation: "Grading view", grading: "Preparing suggestions", nonePending: "All submissions graded", noSubmissions: "No submissions yet" },
 };
 
 export function GradeWorkspaceHeader(props: Props) {
@@ -79,19 +82,20 @@ export function GradeWorkspaceHeader(props: Props) {
     <nav className={css.masthead} aria-label={text.studio}>
       <div className={css.mastInner}>
         <div className={css.identity}><span className={css.mark}><BookOpenCheck size={22} aria-hidden="true" /></span><strong>{text.brand}</strong><span className={css.identityDivider} /><span>{text.studio}</span></div>
-        <Link onNavigate={confirmNavigation} href="/admin" className={css.adminLink}><GraduationCap size={17} aria-hidden="true" />{text.admin}</Link>
+        <Link onNavigate={confirmNavigation} href={props.returnTo ?? "/admin"} className={css.adminLink}><GraduationCap size={17} aria-hidden="true" />{props.returnTo ? (locale === "he" ? "חזרה לרשימה" : "Back to list") : text.admin}</Link>
       </div>
     </nav>
     <header className={css.pageHeader}>
       <div className={css.headerInner}>
-        <div className={css.breadcrumb}><Link onNavigate={confirmNavigation} href="/homework/builder"><Back aria-hidden="true" size={15} />{text.assignments}</Link><span aria-hidden="true">/</span><span>{text.workspace}</span></div>
+        <div className={css.breadcrumb}><Link onNavigate={confirmNavigation} href="/admin/homework?mode=builder"><Back aria-hidden="true" size={15} />{text.assignments}</Link><span aria-hidden="true">/</span><span>{text.workspace}</span></div>
         <div className={css.titleRow}>
           <div className={css.titleBlock}>
             <h1>{props.homework.title.trim()}</h1>
             <div className={css.metadata}>
+              {props.period && <span><GraduationCap size={15} aria-hidden="true" />{locale === "he" ? "סמסטר" : "Semester"} <bdi>{formatAcademicPeriodLabel(props.period)}</bdi></span>}
               {props.homework.courseId && <span><FolderOpen size={15} />{text.course} <bdi>{props.homework.courseId}</bdi></span>}
               {props.homework.dueAt && Number.isFinite(Date.parse(props.homework.dueAt)) && <span><CalendarDays size={15} />{text.due} {formatDateTime(props.homework.dueAt, { day: "numeric", month: "short", year: "numeric" })}</span>}
-              <span><FileQuestion size={15} />{formatNumber(props.questions)} {text.questions}</span>
+              <span><FileQuestion size={15} />{props.questions === 1 ? (locale === "he" ? "שאלה אחת" : "1 question") : `${formatNumber(props.questions)} ${text.questions}`}</span>
             </div>
           </div>
           <div className={css.actions}>

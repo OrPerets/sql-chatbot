@@ -126,7 +126,7 @@
   align-items: center;
   gap: 8px;
   padding: 10px 16px;
-  background: #3b82f6;
+  background: var(--michael-action-gradient);
   color: white;
   border: none;
   border-radius: 8px;
@@ -137,7 +137,7 @@
 }
 
 .addButton:hover {
-  background: #2563eb;
+  background: var(--michael-gradient-hover);
 }
 
 .emptyState {
@@ -226,7 +226,7 @@
   align-items: center;
   gap: 4px;
   padding: 6px 12px;
-  background: #10b981;
+  background: var(--michael-action-gradient);
   color: white;
   border: none;
   border-radius: 6px;
@@ -236,7 +236,7 @@
 }
 
 .addColumnButton:hover {
-  background: #059669;
+  background: var(--michael-gradient-hover);
 }
 
 .emptyColumns {
@@ -333,7 +333,7 @@
   align-items: center;
   gap: 12px;
   padding: 16px 32px;
-  background: #10b981;
+  background: var(--michael-action-gradient);
   color: white;
   border: none;
   border-radius: 12px;
@@ -346,7 +346,7 @@
 }
 
 .submitButton:hover:not(.disabled) {
-  background: #059669;
+  background: var(--michael-gradient-hover);
   transform: translateY(-1px);
   box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
 }
@@ -386,7 +386,7 @@
 }
 
 .toggleButton.active {
-  background: #3b82f6;
+  background: var(--michael-action-gradient);
   border-color: #3b82f6;
   color: white;
 }
@@ -473,7 +473,7 @@
   align-items: center;
   gap: 8px;
   padding: 12px 24px;
-  background: #10b981;
+  background: var(--michael-action-gradient);
   border: none;
   border-radius: 8px;
   color: white;
@@ -484,7 +484,7 @@
 }
 
 .createButton:hover {
-  background: #059669;
+  background: var(--michael-gradient-hover);
   transform: translateY(-1px);
 }
 

@@ -3,8 +3,8 @@
   display: grid;
   place-items: center;
   background:
-    radial-gradient(circle at top, rgba(37, 92, 115, 0.12), transparent 32%),
-    linear-gradient(180deg, #f5f7f8 0%, #edf1f3 100%);
+    radial-gradient(circle at top, var(--hw-primary-100), transparent 32%),
+    linear-gradient(180deg, var(--hw-primary-50), var(--color-neutral-50));
   color: var(--color-neutral-800);
   padding: 32px;
   text-align: center;
@@ -21,6 +21,7 @@
 
 .bootstrapTitle {
   margin: 0 0 8px;
+  color: var(--michael-blue-deep);
   font-size: 1.2rem;
   font-weight: 700;
 }

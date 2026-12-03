@@ -45,7 +45,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--hw-primary-600);
+  background: var(--michael-action-gradient);
   color: #ffffff;
   flex-shrink: 0;
 }

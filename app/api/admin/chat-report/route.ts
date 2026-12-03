@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { connectToDatabase, executeWithRetry, COLLECTIONS } from '@/lib/database'
+import { executeWithRetry, COLLECTIONS } from '@/lib/database'
 import { ObjectId } from 'mongodb'
+
+import { requireAdmin, AdminAuthError } from "@/lib/admin-auth"
+import { parseAcademicPeriodFromSearchParams } from "@/lib/academic-period"
+import { getLecturerStudents, studentAliases } from "@/lib/lecturer-attempts"
 
 export const dynamic = 'force-dynamic'
 
@@ -60,7 +64,7 @@ interface WeeklyChatReport {
     visits: number
     firstQuestion: number
     followUp: number
-    assignmentCompletion: number
+    assignmentMentionSessions: number
   }
   cohorts: {
     newUsers: number
@@ -286,22 +290,29 @@ const CURRICULUM_MAP: Record<string, string> = {
 
 export async function GET(request: NextRequest) {
   try {
+    await requireAdmin(request)
     const { searchParams } = new URL(request.url)
-    const days = parseInt(searchParams.get('days') || '7')
+    const period = parseAcademicPeriodFromSearchParams(searchParams)
+    if ((searchParams.has("semester") || searchParams.has("year")) && !period) return NextResponse.json({error:"Missing academic period"}, {status:400})
+    const days = Number(searchParams.get('days') || '7')
+    if (!Number.isInteger(days) || days < 1 || days > 366) return NextResponse.json({error:'Invalid day range'}, {status:400})
     const format = searchParams.get('format') || 'json'
     const includeDetails = searchParams.get('includeDetails') === 'true'
 
     // Calculate date range
     const endDate = new Date()
     const startDate = new Date()
-    startDate.setDate(startDate.getDate() - days)
+    startDate.setDate(startDate.getDate() - days + 1)
     startDate.setHours(0, 0, 0, 0)
     endDate.setHours(23, 59, 59, 999)
 
     const report = await executeWithRetry(async (db) => {
-      // Get all sessions from the last week
+      const cohort = period ? await getLecturerStudents(db,period) : null
+      const scope = cohort ? {userId:{$in:cohort.flatMap(user => [user._id, ...studentAliases(user)])}} : {}
+      // Scope sessions before aggregating their messages.
       const sessions = await db.collection(COLLECTIONS.CHAT_SESSIONS)
         .find({
+          ...scope,
           $or: [
             { createdAt: { $gte: startDate, $lte: endDate } },
             { lastMessageTimestamp: { $gte: startDate, $lte: endDate } }
@@ -658,11 +669,11 @@ export async function GET(request: NextRequest) {
       const sessionMessageStats = Array.from(sessionMessageMap.values())
       const sessionsWithUserMessages = sessionMessageStats.filter(stats => stats.userMessages > 0).length
       const sessionsWithFollowUps = sessionMessageStats.filter(stats => stats.userMessages > 1).length
-      const assignmentCompletionSessions = allMessages.filter(msg =>
+      const assignmentMentionSessions = allMessages.filter(msg =>
         msg.role === 'user' &&
         ASSIGNMENT_KEYWORDS.some(keyword => msg.text.toLowerCase().includes(keyword))
       ).map(msg => msg.chatId?.toString()).filter(Boolean)
-      const assignmentCompletionCount = new Set(assignmentCompletionSessions).size
+      const assignmentMentionCount = new Set(assignmentMentionSessions).size
 
       const averageThreadLength = totalSessions > 0 ? totalMessages / totalSessions : 0
       const averageUserMessages = totalSessions > 0
@@ -774,7 +785,7 @@ export async function GET(request: NextRequest) {
           visits: totalSessions,
           firstQuestion: sessionsWithUserMessages,
           followUp: sessionsWithFollowUps,
-          assignmentCompletion: assignmentCompletionCount
+          assignmentMentionSessions: assignmentMentionCount
         },
         cohorts: {
           newUsers: totalUsersWithSessions - returningUsersCount,
@@ -835,6 +846,7 @@ export async function GET(request: NextRequest) {
     }
 
   } catch (error) {
+    if (error instanceof AdminAuthError) return NextResponse.json({ error:"Forbidden" }, {status:403})
     console.error('Error generating chat report:', error)
     return NextResponse.json(
       { 

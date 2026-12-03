@@ -1,16 +1,18 @@
 .layout {
   min-height: 100vh;
-  background: var(--gradient-backdrop);
+  --sidebar-width: 214px;
+  --header-height: 68px;
+  background: linear-gradient(180deg, var(--hw-primary-50), var(--color-neutral-50) 32rem);
   color: var(--color-neutral-900);
 }
 
-.layout a {
+:where(.layout) a {
   color: inherit;
 }
 
-.layout :is(a, button, input, select, textarea):focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
+.layout :is(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--michael-blue);
+  outline-offset: 2px;
 }
 
 .mobileOverlay {
@@ -30,7 +32,6 @@
 .mainContent {
   min-height: 100vh;
   margin-right: var(--sidebar-width);
-  transition: margin-right var(--transition-base);
 }
 
 .mainContentCollapsed {
@@ -53,10 +54,12 @@
     position: fixed;
     top: 0;
     right: calc(var(--sidebar-width) * -1 - 2rem);
-    transition: right var(--transition-base);
+    visibility: hidden;
+    transition: right 180ms ease, visibility 180ms;
   }
 
   .sidebarContainerOpen {
+    visibility: visible;
     right: 0;
   }
 
@@ -77,3 +80,7 @@
   }
 
 }
+
+@media (prefers-reduced-motion: reduce) { .layout *, .layout *::before, .layout *::after { scroll-behavior: auto !important; transition-duration: 0s !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; } }
+
+.closeMenu { position: absolute; top: .4rem; inset-inline-end: .35rem; z-index: calc(var(--z-sidebar) + 1); background: var(--color-neutral-0); color: var(--michael-blue-deep); border: 0; border-radius: .5rem; padding: .6rem; font: inherit; cursor: pointer; }

@@ -239,15 +239,15 @@ const DatasetsContent: React.FC = () => {
       <div className={styles.container}>
         <div className={styles.header}>
           <button 
-            onClick={() => router.back()}
+            onClick={() => router.push("/admin/library")}
             className={styles.backButton}
           >
             <ArrowLeft size={20} />
-            חזור
+            ספריית הקורס
           </button>
           <div className={styles.titleSection}>
             <Database size={32} />
-            <h1>ניהול מסדי נתונים</h1>
+            <h1>יצירת נתוני תרגול</h1>
           </div>
         </div>
 
@@ -293,14 +293,14 @@ const DatasetsContent: React.FC = () => {
                           className={styles.actionButton}
                           title="הרחב דאטה-סט"
                         >
-                          <Zap size={16} />
+                          <Zap size={16} /> הרחבה
                         </button>
                         <button
-                          onClick={() => router.push(`/admin/databases`)}
+                          onClick={() => router.push(`/admin/databases?datasetId=${encodeURIComponent(dataset.id)}`)}
                           className={styles.actionButton}
                           title="ערוך סכמה"
                         >
-                          <Edit3 size={16} />
+                          <Edit3 size={16} /> עריכת מבנה
                         </button>
                       </div>
                     </div>

@@ -6,9 +6,9 @@
   --line-strong: rgba(27, 58, 111, 0.24);
   --surface: rgba(255, 255, 255, 0.82);
   --surface-strong: rgba(255, 255, 255, 0.94);
-  --blue: #1d4ed8;
-  --blue-deep: #132c68;
-  --cyan: #0e95bd;
+  --blue: var(--michael-blue);
+  --blue-deep: var(--michael-blue-deep);
+  --cyan: var(--michael-cyan);
   --focus: #f59e0b;
 
   position: relative;
@@ -109,7 +109,7 @@
   place-items: center;
   border: 1px solid rgba(19, 44, 104, 0.18);
   border-radius: 8px;
-  background: linear-gradient(135deg, #173a83 0%, #1d4ed8 58%, #0e95bd 100%);
+  background: var(--michael-gradient);
   box-shadow: 0 12px 26px rgba(19, 44, 104, 0.14);
 }
 
@@ -265,7 +265,7 @@
   border-radius: 8px;
   padding: 0 18px;
   color: #ffffff;
-  background: linear-gradient(135deg, #173a83 0%, #1d4ed8 54%, #0e95bd 100%);
+  background: linear-gradient(135deg, var(--michael-navy) 0%, var(--blue) 54%, var(--cyan) 100%);
   box-shadow: 0 20px 42px rgba(29, 78, 216, 0.24);
   font: inherit;
   font-size: 1rem;

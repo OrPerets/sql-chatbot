@@ -1,4 +1,6 @@
 "use client";
+import { assignmentRosterHref } from "../../components/roster-navigation";
+import { useSearchParams } from "next/navigation";
 
 import { useMemo } from "react";
 import Link from "next/link";
@@ -13,6 +15,7 @@ interface EditHomeworkClientProps {
 }
 
 export function EditHomeworkClient({ setId }: EditHomeworkClientProps) {
+  const back = assignmentRosterHref(setId, useSearchParams().get("returnTo"));
   const { draft, isLoading, error } = useHomeworkDraft(setId);
   const { t, direction } = useHomeworkLocale();
   const heading = useMemo(() => (draft ? draft.metadata.title : ""), [draft]);
@@ -53,9 +56,9 @@ export function EditHomeworkClient({ setId }: EditHomeworkClientProps) {
   return (
     <div className={styles.container} dir={direction}>
       <header className={styles.header}>
-        <Link href="/homework/builder" className={styles.breadcrumb}>
+        <Link href={back} className={styles.breadcrumb}>
           <ChevronLeft size={16} />
-          {t("builder.nav.dashboard")}
+          חזרה להגשות
         </Link>
         <div className={styles.headerMeta}>
           <div className={styles.headerIcon}>

@@ -8,7 +8,6 @@ import {
   buildAcademicPeriodSearchParams,
   type AcademicPeriod,
 } from "@/lib/academic-period";
-import { DEFAULT_ADMIN_EMAILS } from "@/lib/admin-emails";
 
 import ModernAdminLayout from "./ModernAdminLayout";
 import { getAdminRouteMatch } from "./adminRoutes";
@@ -41,7 +40,7 @@ function readStoredUser() {
 
 function recordRecentRoute(pathname: string) {
   const route = getAdminRouteMatch(pathname);
-  if (!route || route.id === "admin-home") return;
+  if (!route || route.id === "today") return;
 
   const previous = localStorage.getItem(RECENT_ROUTES_STORAGE_KEY);
   const items = previous ? (JSON.parse(previous) as Array<{ href: string; at: string }>) : [];
@@ -68,8 +67,12 @@ function readStoredAcademicPeriod(): AcademicPeriod {
   return DEFAULT_ACADEMIC_PERIOD;
 }
 
+export function useOptionalAdminShell() {
+  return useContext(AdminShellContext);
+}
+
 export function useAdminShell() {
-  const context = useContext(AdminShellContext);
+  const context = useOptionalAdminShell();
   if (!context) {
     throw new Error("useAdminShell must be used within AdminShell.");
   }
@@ -90,64 +93,33 @@ export default function AdminShell({ children }: AdminShellProps) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const user = readStoredUser();
-    if (!user?.email) {
-      router.replace(LOGIN_PATH);
-      return;
-    }
-
-    const normalizedEmail = user.email.toLowerCase().trim();
-    if (!DEFAULT_ADMIN_EMAILS.map((email) => email.toLowerCase()).includes(normalizedEmail)) {
-      setError("אין לך הרשאת גישה לממשק המנהל.");
-      setAuthChecked(true);
-      window.setTimeout(() => router.replace(LOGIN_PATH), 1800);
-      return;
-    }
-
-    setCurrentUser(user.name || normalizedEmail);
-    setCurrentAdminEmail(normalizedEmail);
-    setAuthChecked(true);
-  }, [router]);
-
-  useEffect(() => {
+    const controller = new AbortController();
     setAcademicPeriodState(readStoredAcademicPeriod());
-  }, []);
-
-  useEffect(() => {
-    if (!currentAdminEmail) return;
-
-    let cancelled = false;
-
-    async function validateAdminSession() {
+    async function loadSession() {
       try {
-        const response = await fetch("/api/admin/session", { cache: "no-store" });
-        if (!response.ok) {
-          throw new Error(`admin session rejected (${response.status})`);
+        const response = await fetch("/api/admin/session", { cache: "no-store", signal: controller.signal });
+        if (response.status === 401 || response.status === 403) {
+          router.replace(LOGIN_PATH);
+          return;
         }
-
-        const payload = (await response.json()) as { email?: string };
-        const sessionEmail = payload.email?.toLowerCase().trim();
-        if (sessionEmail !== currentAdminEmail) {
-          throw new Error("admin session email mismatch");
-        }
-      } catch (validationError) {
-        console.error("Admin session validation failed:", validationError);
-        if (cancelled) return;
-        localStorage.removeItem("currentUser");
-        setCurrentUser(null);
-        setCurrentAdminEmail(null);
-        setError("פג תוקף ההתחברות לממשק המנהל. יש להתחבר מחדש.");
+        if (!response.ok) throw new Error();
+        const payload = await response.json() as { email: string };
+        const email = payload.email.trim().toLowerCase();
+        const stored = readStoredUser();
+        if (controller.signal.aborted) return;
+        setCurrentAdminEmail(email);
+        setCurrentUser(stored?.email?.trim().toLowerCase() === email ? stored.name || email : email);
         setAuthChecked(true);
-        router.replace(LOGIN_PATH);
+      } catch {
+        if (!controller.signal.aborted) {
+          setError("לא ניתן לטעון את סביבת המרצה.");
+          setAuthChecked(true);
+        }
       }
     }
-
-    void validateAdminSession();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [currentAdminEmail, router]);
+    void loadSession();
+    return () => controller.abort();
+  }, [router]);
 
   useEffect(() => {
     if (!authChecked || !currentAdminEmail || !pathname) return;
@@ -184,10 +156,9 @@ export default function AdminShell({ children }: AdminShellProps) {
 
   if (!authChecked) {
     return (
-      <div className={styles.bootstrapState}>
+      <div data-lecturer-theme className={styles.bootstrapState}>
         <div className={styles.bootstrapCard}>
-          <h1 className={styles.bootstrapTitle}>טוען סביבת ניהול</h1>
-          <p className={styles.bootstrapText}>בודק הרשאות ומכין את מרכז הפיקוד.</p>
+          <h1 className={styles.bootstrapTitle}>טוען את מרחב המרצה</h1>
         </div>
       </div>
     );
@@ -195,10 +166,11 @@ export default function AdminShell({ children }: AdminShellProps) {
 
   if (!currentAdminEmail) {
     return (
-      <div className={styles.bootstrapState}>
+      <div data-lecturer-theme className={styles.bootstrapState}>
         <div className={styles.bootstrapCard}>
-          <h1 className={styles.bootstrapTitle}>גישה חסומה</h1>
-          <p className={styles.bootstrapText}>{error || "אין הרשאה להיכנס לממשק זה."}</p>
+          <h1 className={styles.bootstrapTitle}>מרחב המרצה</h1>
+          <p className={styles.bootstrapText}>{error || "נדרשת התחברות מחדש."}</p>
+          <button onClick={() => window.location.reload()}>נסה שוב</button>
         </div>
       </div>
     );

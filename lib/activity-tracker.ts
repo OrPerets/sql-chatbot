@@ -144,10 +144,17 @@ export class ActivityTracker {
 
     await this.repairCorruptedProfileMetrics(activity.userId)
 
-    const update: Record<string, unknown> = {
-      $set: set,
-      $setOnInsert: this.buildProfileDefaults(activity.userId, email)
+    const defaults = this.buildProfileDefaults(activity.userId, email)
+    const { engagementMetrics, ...baseDefaults } = defaults
+    const insertDefaults: Record<string, unknown> = { ...baseDefaults }
+    for (const [metric, initial] of Object.entries(engagementMetrics)) {
+      insertDefaults[`engagementMetrics.${metric}`] = initial
     }
+    // Mongo rejects an upsert if two operators own the same field, even on an existing profile.
+    for (const field of [...Object.keys(set), ...Object.keys(inc), ...Object.keys(addToSet), ...Object.keys(max)]) {
+      delete insertDefaults[field]
+    }
+    const update: Record<string, unknown> = { $set: set, $setOnInsert: insertDefaults }
 
     if (Object.keys(inc).length > 0) {
       update.$inc = inc

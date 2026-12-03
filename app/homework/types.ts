@@ -126,6 +126,7 @@ export interface SqlAnswer {
   sql: string;
   expression?: string;
   resultPreview?: SqlResult;
+  lastExecutedSql?: string;
   feedback?: Feedback;
   lastExecutedAt?: string;
   executionCount?: number;
@@ -139,13 +140,22 @@ export interface StudentTableData {
 
 export type ManualFeedback = Pick<Partial<Feedback>, "score" | "instructorNotes" | "instructorNotesSource">;
 
+export interface ReleasedFeedback {
+  score: number;
+  questions: Array<{ id: string; prompt: string; maxPoints?: number; score: number; note: string }>;
+}
+
 export interface GradingDraft {
+  suggestedScore?: number;
+  suggestions?: Record<string, Feedback>;
   attemptNumber: number;
   feedback: Record<string, ManualFeedback>;
 }
 
 export interface GradeReviewUpdate {
   action: "draft" | "finalize";
+  releaseId?: string;
+  previewDigest?: string;
   expectedUpdatedAt: string | null;
   expectedStatus: "submitted" | "graded";
   attemptNumber: number;
@@ -164,6 +174,8 @@ export interface Submission {
   status: "in_progress" | "submitted" | "graded";
   submittedAt?: string;
   gradedAt?: string;
+  releasedAt?: string;
+  releasedFeedback?: ReleasedFeedback;
   createdAt?: string;
   updatedAt?: string;
   studentTableData?: Record<string, any[]>; // Key: table name, Value: array of row data
@@ -176,6 +188,7 @@ export interface Submission {
 }
 
 export interface SubmissionSummary {
+  releasedAt?: string;
   hasGradingDraft?: boolean;
   id: string;
   studentId: string;

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
   CalendarDays,
@@ -66,11 +66,15 @@ export default function ModernHeader({
   onLogout,
   onToggleSidebar,
   onToggleMobileMenu,
+  showMobileMenu,
 }: ModernHeaderProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState("");
   const [showCommandMenu, setShowCommandMenu] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const periodRef = useRef<HTMLDetailsElement>(null);
+  const [compactSearch, setCompactSearch] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -122,7 +126,9 @@ export default function ModernHeader({
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       const target = event.target as Element;
+      if (periodRef.current && !periodRef.current.contains(target)) periodRef.current.open = false;
       if (!target.closest(`.${styles.commandArea}`)) {
+        setCompactSearch(false);
         setShowCommandMenu(false);
       }
       if (!target.closest(`.${styles.notificationWrapper}`)) {
@@ -137,7 +143,24 @@ export default function ModernHeader({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setShowCommandMenu(false);
+      setCompactSearch(false);
+      setShowNotifications(false);
+      setShowUserMenu(false);
+      if (periodRef.current?.open) {
+        periodRef.current.open = false;
+        periodRef.current.querySelector("summary")?.focus();
+      }
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, []);
+
   const navigateTo = (href: string) => {
+    setCompactSearch(false);
     setShowCommandMenu(false);
     setSearchQuery("");
     router.push(href);
@@ -182,7 +205,7 @@ export default function ModernHeader({
 
   const handleYearChange = (value: string) => {
     const year = Number.parseInt(value, 10);
-    if (!Number.isFinite(year) || year <= 0) return;
+    if (!Number.isInteger(year) || year < 2020 || year > 2035) return;
     onAcademicPeriodChange({ ...academicPeriod, year });
   };
 
@@ -198,35 +221,28 @@ export default function ModernHeader({
             type="button"
             className={styles.mobileMenuButton}
             onClick={onToggleMobileMenu || onToggleSidebar}
-            aria-label="פתח תפריט"
+            id="lecturer-menu-trigger" aria-controls="lecturer-sidebar" aria-expanded={Boolean(showMobileMenu)} aria-label="פתח תפריט"
           >
             <Menu size={18} />
           </button>
 
           <div className={styles.titleArea}>
-            <div className={styles.breadcrumbs}>
-              {breadcrumbs.map((item, index) => {
-                const isCurrent = index === breadcrumbs.length - 1;
-                return isCurrent ? (
-                  <span key={item.id} className={styles.breadcrumbCurrent}>
-                    {item.label}
-                  </span>
-                ) : (
-                  <span key={item.id} className={styles.breadcrumbItem}>
-                    <Link href={item.href}>{item.label}</Link>
-                    <span className={styles.breadcrumbSeparator}>/</span>
-                  </span>
-                );
-              })}
-            </div>
+            {breadcrumbs.length > 1 && <div className={styles.breadcrumbs}>
+              {breadcrumbs.slice(0, -1).map(item => <span key={item.id} className={styles.breadcrumbItem}>
+                <Link href={item.href}>{item.label}</Link><span aria-hidden="true" className={styles.breadcrumbSeparator}>/</span>
+              </span>)}
+            </div>}
 
             <div className={styles.pageTitle}>{route?.label || "מערכת ניהול"}</div>
           </div>
         </div>
 
-        <div className={styles.commandArea}>
+        <div className={styles.commandArea} data-open={compactSearch || undefined}>
+          <button className={styles.compactSearchButton} type="button" aria-label="חיפוש פעולות" aria-expanded={compactSearch}
+            onClick={() => { setCompactSearch(!compactSearch); if (!compactSearch) requestAnimationFrame(() => searchRef.current?.focus()); }}><Search size={18}/></button>
           <Search size={16} className={styles.searchIcon} />
           <input
+            ref={searchRef}
             className={styles.searchInput}
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
@@ -236,7 +252,7 @@ export default function ModernHeader({
                 navigateTo(filteredCommands[0].href);
               }
             }}
-            placeholder="קפיצה מהירה"
+            placeholder="חיפוש פעולה"
             aria-label="חיפוש מהיר בממשק האדמין"
           />
 
@@ -272,18 +288,24 @@ export default function ModernHeader({
         </div>
 
         <div className={styles.headerActions}>
-          <div className={styles.periodSelector} aria-label="בחירת שנת לימודים וסמסטר">
-            <div className={styles.periodLabel}>
+          <details ref={periodRef} className={styles.periodDetails}>
+            <summary className={styles.periodLabel} aria-label={"בחירת סמסטר, " + formatAcademicPeriodLabel(academicPeriod)}>
               <CalendarDays size={15} />
-              <strong>{formatAcademicPeriodLabel(academicPeriod)}</strong>
-            </div>
+              <bdi>{formatAcademicPeriodLabel(academicPeriod)}</bdi><ChevronDown size={13}/>
+            </summary>
+            <div className={styles.periodSelector}>
             <input
               className={styles.periodYearInput}
               type="number"
               min={2020}
               max={2035}
-              value={academicPeriod.year}
-              onChange={(event) => handleYearChange(event.target.value)}
+              key={academicPeriod.year}
+              defaultValue={academicPeriod.year}
+              onBlur={(event) => {
+                if (event.target.validity.valid && event.target.value) handleYearChange(event.target.value);
+                else event.target.value = String(academicPeriod.year);
+              }}
+              onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
               aria-label="שנת לימודים"
             />
             <div className={styles.semesterSegment} role="group" aria-label="סמסטר">
@@ -300,7 +322,7 @@ export default function ModernHeader({
                 </button>
               ))}
             </div>
-          </div>
+          </div></details>
 
           <div className={styles.notificationWrapper}>
             <button
@@ -362,6 +384,7 @@ export default function ModernHeader({
           <div className={styles.userMenuWrapper}>
             <button
               type="button"
+              aria-label="תפריט חשבון" aria-expanded={showUserMenu}
               className={styles.userButton}
               onClick={() => {
                 setShowUserMenu((current) => !current);

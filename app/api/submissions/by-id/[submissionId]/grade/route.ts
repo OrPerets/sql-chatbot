@@ -1,3 +1,4 @@
+import { checkGradingCohort } from "@/lib/grading-cohort";
 import { gradingAccessError } from "@/lib/grading-access";
 import { NextResponse } from "next/server";
 import { GradeReviewError } from "@/lib/grading-review";
@@ -15,6 +16,8 @@ export async function POST(request: Request, { params }: RouteParams) {
   try {
     const resolved = await params;
     submissionId = resolved.submissionId;
+    const outsideCohort = await checkGradingCohort(request, [submissionId]);
+    if (outsideCohort) return outsideCohort;
     const payload = await request.json();
     const updated = await gradeSubmission(submissionId, payload);
     if (!updated) {

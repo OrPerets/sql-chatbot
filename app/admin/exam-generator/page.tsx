@@ -2,7 +2,7 @@
 
 import AdminShell from "@/app/components/admin/AdminShell";
 import { useMemo, useState } from "react";
-import { AlertCircle, FileText, Loader2, Sparkles, Upload } from "lucide-react";
+import { AlertCircle, Download, Eye, FileText, Loader2, Pencil, Sparkles, Upload } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import styles from "./page.module.css";
 
@@ -49,6 +49,9 @@ export default function AdminExamGeneratorPage() {
   const [error, setError] = useState<string | null>(null);
   const [generatedExam, setGeneratedExam] = useState<string>("");
 
+  const [editing, setEditing] = useState(false);
+  const [hasDraft, setHasDraft] = useState(false);
+  const [replaceRequested, setReplaceRequested] = useState(false);
   const hasFiles = files.length > 0;
   const filesSummary = useMemo(() => {
     if (files.length === 0) {
@@ -86,7 +89,7 @@ export default function AdminExamGeneratorPage() {
 
     setIsGenerating(true);
     setError(null);
-    setGeneratedExam("");
+    setReplaceRequested(false);
 
     try {
       const formData = new FormData();
@@ -102,7 +105,9 @@ export default function AdminExamGeneratorPage() {
         throw new Error(data.error || "יצירת המבחן נכשלה.");
       }
 
-      setGeneratedExam(data.exam);
+      setGeneratedExam(normalizeExamMarkdown(data.exam));
+      setHasDraft(true);
+      setEditing(false);
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "שגיאה לא צפויה ביצירת המבחן.";
@@ -115,87 +120,120 @@ export default function AdminExamGeneratorPage() {
   return (
     <AdminShell>
       <div className={styles.container} dir="rtl">
-      <div className={styles.header}>
-        <h1>יצירת מבחן</h1>
-        <p>
-          העלאת מבחנים קודמים (PDF), ניתוח עם Michael ויצירת מבחן חדש באותו מבנה:
-          תרחיש, הגדרות טבלאות ו-10 שאלות (9 SQL + 1 אלגברה יחסית).
-        </p>
-      </div>
-
-      <div className={styles.card}>
-        <label className={styles.uploadArea} htmlFor="pdf-upload">
-          <Upload size={22} />
-          <span>העלה מבחנים קודמים בפורמט PDF</span>
-          <small>{filesSummary}</small>
-        </label>
-        <input
-          id="pdf-upload"
-          className={styles.fileInput}
-          type="file"
-          multiple
-          accept=".pdf,application/pdf"
-          onChange={handleFilesChange}
-        />
-
-        <button
-          className={styles.createButton}
-          onClick={handleGenerate}
-          disabled={!hasFiles || isGenerating}
-        >
-          {isGenerating ? (
-            <>
-              <Loader2 size={18} className={styles.spinning} />
-              יוצר מבחן...
-            </>
-          ) : (
-            <>
-              <Sparkles size={18} />
-              Create
-            </>
-          )}
-        </button>
-      </div>
-
-      {error && (
-        <div className={styles.error}>
-          <AlertCircle size={18} />
-          <span>{error}</span>
+        <div className={styles.header}>
+          <h1>יצירת מבחן</h1>
+          <p>מיכאל יכין טיוטה של 10 שאלות על בסיס מבחני PDF קודמים.</p>
         </div>
-      )}
 
-      {generatedExam && (
-        <div className={styles.resultCard}>
-          <div className={styles.resultHeader}>
-            <FileText size={18} />
-            <h2>מבחן מוצע</h2>
+        <div className={styles.card}>
+          <label className={styles.uploadArea} htmlFor="pdf-upload">
+            <Upload size={22} />
+            <span>העלה מבחנים קודמים בפורמט PDF</span>
+            <small>{filesSummary}</small>
+          </label>
+          <input
+            id="pdf-upload"
+            className={styles.fileInput}
+            type="file"
+            multiple
+            accept=".pdf,application/pdf"
+            onChange={handleFilesChange}
+          />
+
+          <button
+            className={styles.createButton}
+            onClick={() => (hasDraft ? setReplaceRequested(true) : void handleGenerate())}
+            disabled={!hasFiles || isGenerating}
+          >
+            {isGenerating ? (
+              <>
+                <Loader2 size={18} className={styles.spinning} />
+                מיכאל מכין טיוטה…
+              </>
+            ) : (
+              <>
+                <Sparkles size={18} />
+                הכנת טיוטה
+              </>
+            )}
+          </button>
+          {replaceRequested && (
+            <div className={styles.reviewControls} role="group" aria-label="החלפת הטיוטה">
+              <strong>להחליף את הטיוטה לאחר יצירה מוצלחת?</strong>
+              <button onClick={() => void handleGenerate()}>החלפת טיוטה</button>
+              <button onClick={() => setReplaceRequested(false)}>ביטול</button>
+            </div>
+          )}
+          {isGenerating && hasDraft && <span role="status">אפשר לעיין בטיוטה הקיימת בזמן ההכנה.</span>}
+        </div>
+
+        {error && (
+          <div className={styles.error}>
+            <AlertCircle size={18} />
+            <span>{error}</span>
           </div>
-          <div className={styles.resultContent}>
-            <div className={styles.examPaper}>
-              <div className={styles.markdownContent}>
-                <ReactMarkdown
-                  components={{
-                    pre: ({ children }) => (
-                      <pre className={styles.sqlBlock}>{children}</pre>
-                    ),
-                    code: ({ inline, children, ...props }: any) =>
-                      inline ? (
-                        <code {...props}>{children}</code>
-                      ) : (
-                        <code dir="ltr" {...props}>
-                          {children}
-                        </code>
-                      ),
-                    hr: () => <hr className={styles.sectionDivider} />,
+        )}
+
+        {hasDraft && (
+          <div className={styles.resultCard}>
+            <div className={styles.resultHeader}>
+              <FileText size={18} />
+              <h2>טיוטת מבחן</h2>
+              <div className={styles.reviewControls}>
+                <button aria-pressed={editing} onClick={() => setEditing(!editing)}>
+                  {editing ? <Eye size={16} /> : <Pencil size={16} />} {editing ? "תצוגה מקדימה" : "עריכה"}
+                </button>
+                <button
+                  disabled={!generatedExam.trim()}
+                  onClick={() => {
+                    const url = URL.createObjectURL(
+                      new Blob([generatedExam], { type: "text/markdown;charset=utf-8" }),
+                    );
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = "michael-exam-draft.md";
+                    a.click();
+                    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
                   }}
                 >
-                  {normalizedExam}
-                </ReactMarkdown>
+                  <Download size={16} />
+                  הורדת טיוטה
+                </button>
               </div>
             </div>
+            {editing ? (
+              <textarea
+                className={styles.editor}
+                aria-label="עריכת טיוטת המבחן"
+                value={generatedExam}
+                onChange={(event) => setGeneratedExam(event.target.value)}
+              />
+            ) : (
+              <div className={styles.resultContent}>
+                <div className={styles.examPaper}>
+                  <div className={styles.markdownContent}>
+                    <ReactMarkdown
+                      components={{
+                        pre: ({ children }) => <pre className={styles.sqlBlock}>{children}</pre>,
+                        code: ({ inline, children, ...props }: any) =>
+                          inline ? (
+                            <code {...props}>{children}</code>
+                          ) : (
+                            <code dir="ltr" {...props}>
+                              {children}
+                            </code>
+                          ),
+                        hr: () => <hr className={styles.sectionDivider} />,
+                      }}
+                    >
+                      {normalizedExam}
+                    </ReactMarkdown>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        )}
       </div>
     </AdminShell>
   );

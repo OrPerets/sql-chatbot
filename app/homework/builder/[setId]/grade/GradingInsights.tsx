@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useHomeworkLocale } from "@/app/homework/context/HomeworkLocaleProvider";
-import { listSubmissions } from "@/app/homework/services/submissionService";
+import { listSubmissions, type GradingScope } from "@/app/homework/services/submissionService";
 import { getQuestionAnalyticsStats } from "@/app/homework/services/analyticsService";
 import type { Question, Submission, SubmissionSummary } from "@/app/homework/types";
 import { hasAnswerText } from "@/app/homework/utils/answers";
@@ -13,14 +13,14 @@ function average(values: number[]) {
   return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : undefined;
 }
 
-function questionStats(question: Question, submissions: Submission[]) {
+function questionStats(question: Question, submissions: Submission[], answerId?: (item: Submission, id: string) => string) {
   const scores: number[] = [];
   const runs: number[] = [];
   let answered = 0;
   for (const submission of submissions) {
     if (submission.status === "in_progress") continue;
     const answer =
-      submission.answers[question.id] ??
+      submission.answers[answerId?.(submission, question.id) ?? question.id] ??
       (question.templateId ? submission.answers[question.templateId] : undefined);
     if (!answer || !hasAnswerText(answer)) continue;
     answered++;
@@ -49,25 +49,29 @@ export function GradingInsights({
   setId,
   questions,
   summaries,
+  scope,
+  answerId,
 }: {
   setId: string;
   questions: Question[];
   summaries: SubmissionSummary[];
+  scope?: GradingScope;
+  answerId?: (item: Submission, id: string) => string;
 }) {
   const { direction, formatNumber } = useHomeworkLocale();
   const en = direction === "ltr";
   const [selectedId, setSelectedId] = useState("");
   const selected = questions.find((q) => q.id === selectedId);
   const details = useQuery({
-    queryKey: ["submissions", setId, "all"],
-    queryFn: () => listSubmissions(setId),
+    queryKey: ["submissions", setId, "all", ...(scope ? [scope] : [])],
+    queryFn: () => listSubmissions(setId, false, scope),
   });
   const activity = useQuery({
-    queryKey: ["question-analytics-stats", setId, selectedId],
-    queryFn: () => getQuestionAnalyticsStats({ setId, questionId: selectedId }),
+    queryKey: ["question-analytics-stats", setId, selectedId, ...(scope ? [scope] : [])],
+    queryFn: () => getQuestionAnalyticsStats({ setId, questionId: selectedId, ...(selected?.templateId && { templateId: selected.templateId }), ...scope }),
     enabled: !!selected,
   });
-  const stats = questions.map((question) => questionStats(question, details.data ?? []));
+  const stats = questions.map((question) => questionStats(question, details.data ?? [], answerId));
   const selectedStats = selected ? stats[questions.indexOf(selected)] : undefined;
   const graded = summaries.filter((row) => row.status === "graded");
   const maximum = selected?.points ?? questions.reduce((sum, q) => sum + (q.points ?? 0), 0);

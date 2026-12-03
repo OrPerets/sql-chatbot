@@ -22,7 +22,7 @@
   border: 1px solid rgba(15, 23, 42, 0.08);
   border-radius: var(--radius-xl);
   background:
-    linear-gradient(135deg, rgba(36, 92, 115, 0.08), rgba(183, 141, 63, 0.08)),
+    linear-gradient(135deg, rgba(29, 78, 216, 0.08), rgba(14, 149, 189, 0.08)),
     rgba(255, 255, 255, 0.94);
   color: var(--color-neutral-900);
   box-shadow: 0 16px 36px rgba(15, 23, 42, 0.06);
@@ -61,7 +61,7 @@
 }
 
 .primaryButton {
-  background: var(--brand-primary);
+  background: var(--michael-action-gradient);
   color: white;
 }
 
@@ -282,10 +282,10 @@
 
 .choiceCardActive,
 .difficultyButtonActive {
-  border-color: rgba(36, 92, 115, 0.45);
-  background: rgba(36, 92, 115, 0.1);
+  border-color: rgba(29, 78, 216, 0.45);
+  background: rgba(29, 78, 216, 0.1);
   color: var(--brand-primary);
-  box-shadow: inset 0 0 0 1px rgba(36, 92, 115, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(29, 78, 216, 0.12);
 }
 
 .difficultyGrid {
@@ -374,8 +374,8 @@
   min-height: 34px;
   padding: 6px 12px;
   border-radius: 999px;
-  background: rgba(36, 92, 115, 0.1);
-  border: 1px solid rgba(36, 92, 115, 0.14);
+  background: rgba(29, 78, 216, 0.1);
+  border: 1px solid rgba(29, 78, 216, 0.14);
   color: var(--brand-primary);
   font-weight: 700;
   font-size: 0.88rem;
@@ -411,9 +411,9 @@
 
 .configNotice {
   padding: 12px;
-  border: 1px solid rgba(36, 92, 115, 0.14);
+  border: 1px solid rgba(29, 78, 216, 0.14);
   border-radius: var(--radius-lg);
-  background: rgba(36, 92, 115, 0.08);
+  background: rgba(29, 78, 216, 0.08);
   color: #334155;
   font-size: 0.88rem;
   line-height: 1.5;
@@ -573,7 +573,7 @@
   min-width: 56px;
   padding: 6px 12px;
   border-radius: 999px;
-  background: rgba(36, 92, 115, 0.1);
+  background: rgba(29, 78, 216, 0.1);
   color: var(--brand-primary);
   font-weight: 800;
   font-size: 0.95rem;
@@ -758,7 +758,7 @@
 }
 
 .inlineAction {
-  background: rgba(36, 92, 115, 0.1);
+  background: rgba(29, 78, 216, 0.1);
   color: var(--brand-primary);
 }
 

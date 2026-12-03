@@ -1,3 +1,4 @@
+import { AdminAuthError, requireInstructorOrAdmin } from "@/lib/admin-auth";
 import { NextResponse } from "next/server";
 import { updateHomeworkSet } from "@/lib/homework";
 import { upsertQuestion, getQuestionsService } from "@/lib/questions";
@@ -11,9 +12,10 @@ interface RouteParams {
 
 export async function POST(request: Request, { params }: RouteParams) {
   try {
+    await requireInstructorOrAdmin(request);
     const { setId } = await params;
     const payload = (await request.json()) as SaveHomeworkDraftPayload;
-    const { questions, ...homeworkData } = payload;
+    const { questions, published: _published, visibility: _visibility, ...homeworkData } = payload;
     
     console.log('Draft save request:', {
       setId,
@@ -88,6 +90,7 @@ export async function POST(request: Request, { params }: RouteParams) {
     }
     return NextResponse.json(result.body as any);
   } catch (error) {
+    if (error instanceof AdminAuthError) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     console.error('Error saving homework draft:', error);
     return NextResponse.json(
       { error: 'Failed to save homework draft' },

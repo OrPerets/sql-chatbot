@@ -26,6 +26,8 @@ export function isGradeReviewUpdate(value: unknown): value is GradeReviewUpdate 
   if (!value || typeof value !== "object") return false;
   const update = value as GradeReviewUpdate;
   return (update.action === "draft" || update.action === "finalize") &&
+    (update.releaseId === undefined || (typeof update.releaseId === "string" && /^[\w-]{1,100}$/.test(update.releaseId))) &&
+    (update.previewDigest === undefined || (typeof update.previewDigest === "string" && /^[a-f0-9]{64}$/.test(update.previewDigest))) &&
     (update.expectedStatus === "submitted" || update.expectedStatus === "graded") &&
     (update.expectedUpdatedAt === null || typeof update.expectedUpdatedAt === "string") &&
     Number.isInteger(update.attemptNumber) &&

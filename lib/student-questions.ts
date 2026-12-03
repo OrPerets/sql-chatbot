@@ -1,3 +1,4 @@
+import { TemplateSystem } from "./template-system";
 import { getQuestionGenerator } from '@/lib/question-generator';
 import { getHomeworkService } from '@/lib/homework';
 import { getQuestionsService } from '@/lib/questions';
@@ -65,7 +66,7 @@ function renderQuestionsForStudent(
   return questions.map((question) => renderQuestionForStudent(question, options));
 }
 
-function isInlineParameterizedQuestion(question: Question): boolean {
+export function isInlineParameterizedQuestion(question: Question): boolean {
   return (
     (question.parameterMode ?? (question.parameters?.length ? 'parameterized' : 'static')) === 'parameterized' &&
     (question.parameters?.length ?? 0) > 0
@@ -149,11 +150,14 @@ async function getRenderedQuestionsFromContext(
       }
 
       const studentQuestions = await generator.getQuestionsForStudent(setId, studentId);
-      const questionsByTemplateId = new Map(
-        studentQuestions
-          .filter((question) => Boolean(question.templateId))
-          .map((question) => [question.templateId!, question]),
-      );
+      const questionsByTemplateId = new Map<string, Question>();
+      for (const instance of studentQuestions) {
+        if (!instance.templateId) continue;
+        const existing = questionsByTemplateId.get(instance.templateId);
+        if (!existing || answerQuestionIds?.includes(instance.id) || !answerQuestionIds?.includes(existing.id)) {
+          questionsByTemplateId.set(instance.templateId, instance);
+        }
+      }
       const templates = await templateService.getTemplates();
 
       return regularQuestions.map((question) => {
@@ -206,9 +210,38 @@ async function getRenderedQuestionsFromContext(
   const questions = await generator.getQuestionsForStudent(setId, studentId);
   return homeworkSet.questionOrder?.length
     ? homeworkSet.questionOrder
-        .map((templateId) => questions.find((question) => question.templateId === templateId))
+        .map((templateId) => questions.find((question) => question.templateId === templateId && answerQuestionIds?.includes(question.id))
+          ?? questions.find((question) => question.templateId === templateId))
         .filter((question): question is Question => Boolean(question))
     : questions;
+}
+
+/** Render an independent lecturer preview, including legacy template-only assignments. */
+export async function getLecturerPreviewQuestions(setId: string): Promise<Question[]> {
+  const { homeworkSet, regularQuestions } = await getStudentQuestionsContext(setId);
+  const studentId = "student-demo";
+  const ordered = orderQuestionsByHomeworkSet(regularQuestions, homeworkSet);
+  if (ordered.length && !ordered.some(question => question.templateId)) {
+    return renderQuestionsForStudent(ordered, {homeworkSetId:setId, studentId, templates:await getTemplatesIfNeeded(ordered)});
+  }
+  const templates = await (await getTemplateService()).getTemplates();
+  const byId = new Map(templates.map(template => [template.id, template]));
+  const sample = (template: QuestionTemplate, id: string): Question => ({
+    ...TemplateSystem.instantiateQuestion(template, studentId, setId, `${setId}-${template.id}-${studentId}`),
+    id,
+  });
+  if (ordered.length) {
+    return ordered.map(question => {
+      const template = question.templateId && byId.get(question.templateId);
+      return template && !isInlineParameterizedQuestion(question)
+        ? {...question, ...sample(template, question.id), gradingPolicy:question.gradingPolicy}
+        : renderQuestionForStudent(question, {homeworkSetId:setId, studentId, templates});
+    });
+  }
+  return (homeworkSet.questionOrder || []).flatMap(id => {
+    const template = byId.get(id);
+    return template ? [sample(template, id)] : [];
+  });
 }
 
 export async function getRenderedQuestionsForStudent(
@@ -223,11 +256,13 @@ export async function getRenderedQuestionsForStudent(
 export async function getRenderedQuestionsForStudents(
   setId: string,
   studentIds: string[],
-): Promise<Record<string, Question[]>> {
+  answerKeysByStudent?: Record<string, string[]>,
+): Promise<Record<string, AssignedQuestion[]>> {
   const uniqueStudentIds = Array.from(new Set(studentIds.filter(Boolean)));
   const context = await getStudentQuestionsContext(setId);
   const entries = await mapWithConcurrency(uniqueStudentIds, BATCH_CONCURRENCY, async (studentId) => {
-    const questions = await getRenderedQuestionsFromContext(context, setId, studentId);
+    const options = answerKeysByStudent ? { createMissingInstances: false, answerQuestionIds: answerKeysByStudent[studentId] ?? [] } : undefined;
+    const questions = await getRenderedQuestionsFromContext(context, setId, studentId, options);
     return [studentId, questions] as const;
   });
 

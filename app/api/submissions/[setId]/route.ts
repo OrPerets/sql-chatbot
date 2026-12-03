@@ -1,3 +1,4 @@
+import { gradingCohort } from "@/lib/grading-cohort";
 import { GradeReviewError } from "@/lib/grading-review";
 import { gradingAccessError, submissionStudentId } from "@/lib/grading-access";
 import { NextResponse } from "next/server";
@@ -24,13 +25,15 @@ export async function GET(request: Request, { params }: RouteParams) {
     if (role === "builder") {
       const denied = await gradingAccessError(request);
       if (denied) return denied;
+      const cohort = await gradingCohort(request, setId);
+      if (cohort instanceof Response) return cohort;
 
       if (include === "details") {
-        const submissions = await getSubmissionsByHomeworkSet(setId, searchParams.get("review") === "1");
+        const submissions = await getSubmissionsByHomeworkSet(setId, searchParams.get("review") === "1", cohort);
         return NextResponse.json(submissions);
       }
 
-      const summaries = await getSubmissionSummaries(setId);
+      const summaries = await getSubmissionSummaries(setId, cohort);
       return NextResponse.json(summaries);
     }
 

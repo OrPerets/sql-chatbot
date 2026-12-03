@@ -1,7 +1,7 @@
+import { getLecturerStudents } from "./lecturer-attempts";
 import { ObjectId, type Db } from "mongodb";
 
 import {
-  buildAcademicPeriodUserQuery,
   isPrivilegedUserRecord,
   type AcademicPeriod,
 } from "@/lib/academic-period";
@@ -158,14 +158,14 @@ function findIndexedUser(profile: StudentProfile, index: Map<string, UserModel>)
 
 function getCompletionSummary(
   submissions: SubmissionModel[],
-  publishedHomeworkIds: Set<string>
+  publishedHomeworkIds: Map<string, string>
 ): StudentProfileAdminSummary["homeworkCompletion"] {
   const submittedHomeworkIds = new Set<string>();
   const startedHomeworkIds = new Set<string>();
 
   submissions.forEach((submission) => {
-    const homeworkSetId = getHomeworkSetId(submission.homeworkSetId);
-    if (!homeworkSetId || !publishedHomeworkIds.has(homeworkSetId)) return;
+    const homeworkSetId = publishedHomeworkIds.get(String(submission.homeworkSetId));
+    if (!homeworkSetId) return;
 
     startedHomeworkIds.add(homeworkSetId);
     if (submission.status === "submitted" || submission.status === "graded") {
@@ -173,7 +173,7 @@ function getCompletionSummary(
     }
   });
 
-  const total = publishedHomeworkIds.size;
+  const total = new Set(publishedHomeworkIds.values()).size;
   return {
     completed: submittedHomeworkIds.size,
     started: startedHomeworkIds.size,
@@ -188,6 +188,7 @@ function getScoreSummary(
   profile: StudentProfile
 ): StudentProfileAdminSummary["scoreSummary"] {
   const scoredSubmissions = submissions
+    .filter(submission => submission.status === "graded")
     .map((submission) => submission.overallScore)
     .filter((score): score is number => typeof score === "number" && Number.isFinite(score));
 
@@ -378,12 +379,7 @@ export async function getScopedStudentUsers(
   db: Db,
   academicPeriod?: AcademicPeriod | null
 ): Promise<UserModel[]> {
-  const users = await db
-    .collection<UserModel>(COLLECTIONS.USERS)
-    .find(buildAcademicPeriodUserQuery(academicPeriod) as never)
-    .toArray();
-
-  return users.filter(isStudentUserRecord);
+  return getLecturerStudents(db, academicPeriod);
 }
 
 export function buildProfileScopeQuery(users: UserModel[]) {
@@ -415,7 +411,7 @@ export async function isStudentInAcademicPeriod(
   const user = identity.user;
   if (!user || !isStudentUserRecord(user)) return false;
 
-  return user.year === academicPeriod.year && user.semester === academicPeriod.semester;
+  return Number(user.year) === academicPeriod.year && Number(user.semester) === academicPeriod.semester;
 }
 
 export async function isStudentProfileInAcademicPeriod(
@@ -471,12 +467,12 @@ export async function buildAdminStudentProfileSummaries(
     )
     .limit(200)
     .toArray();
-  const publishedHomeworkIds = new Set(
-    publishedHomework
-      .flatMap((homework) => [homework.id, homework._id?.toString?.()])
-      .map(getHomeworkSetId)
-      .filter((value): value is string => Boolean(value))
-  );
+  const publishedHomeworkIds = new Map<string, string>();
+  for (const homework of publishedHomework) {
+    const canonical = String(homework._id || homework.id);
+    publishedHomeworkIds.set(canonical, canonical);
+    if (homework.id) publishedHomeworkIds.set(homework.id, canonical);
+  }
 
   const profileContexts = profiles.map((profile) => {
     const user = findIndexedUser(profile, userIndex);
@@ -494,7 +490,7 @@ export async function buildAdminStudentProfileSummaries(
           .find(
             {
               studentId: { $in: allStudentIdentifiers },
-              homeworkSetId: { $in: Array.from(publishedHomeworkIds) },
+              homeworkSetId: { $in: Array.from(publishedHomeworkIds.keys()) },
             },
             {
               projection: {

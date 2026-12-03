@@ -1,3 +1,4 @@
+import type { GradingScope } from "./submissionService";
 import { http } from "./http";
 import type {
   HomeworkQueryParams,
@@ -38,23 +39,30 @@ export async function getHomeworkSet(
   });
 }
 
-export async function getHomeworkQuestions(setId: string, studentId?: string): Promise<Question[]> {
+export async function getHomeworkQuestions(setId: string, studentId?: string, preview = false, reviewAnswerIds?: string[]): Promise<Question[]> {
   if (studentId) {
     // For students, get parametric questions
-    return http(`${BASE_PATH}/${setId}/questions/student/${encodeURIComponent(studentId)}`, { method: "GET" });
+    const params = new URLSearchParams();
+    if (preview) params.set("preview", "true");
+    if (reviewAnswerIds) {
+      params.set("review", "1");
+      for (const id of reviewAnswerIds) params.append("answer", id);
+    }
+    return http(`${BASE_PATH}/${setId}/questions/student/${encodeURIComponent(studentId)}?${params}`, { method: "GET" });
   } else {
     // For admins, get regular questions
-    return http(`${BASE_PATH}/${setId}/questions`, { method: "GET" });
+    return http(`${BASE_PATH}/${setId}/questions`, { method: "GET", params: preview ? { gradingCatalog: "1" } : undefined });
   }
 }
 
 export async function getHomeworkQuestionsForStudents(
   setId: string,
   studentIds: string[],
+  answerKeysByStudent?: Record<string, string[]>,
 ): Promise<Record<string, Question[]>> {
   return http(`${BASE_PATH}/${setId}/questions/student`, {
     method: "POST",
-    body: JSON.stringify({ studentIds }),
+    body: JSON.stringify({ studentIds, answerKeysByStudent }),
   });
 }
 
@@ -109,8 +117,8 @@ export async function publishHomework(setId: string, published: boolean): Promis
   });
 }
 
-export async function publishHomeworkGrades(setId: string): Promise<PublishGradesResult> {
+export async function publishHomeworkGrades(setId: string, scope?: GradingScope): Promise<PublishGradesResult> {
   return http(`${BASE_PATH}/${setId}/publish-grades`, {
-    method: "POST",
+    method: "POST", params: { ...scope },
   });
 }

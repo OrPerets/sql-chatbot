@@ -13,7 +13,7 @@ import { normalizeHomeworkDateTime } from './homework-date-utils';
 
 const DEFAULT_ENTRY_MODE: HomeworkEntryMode = 'listed';
 
-function normalizeHomeworkSetRecord(homework: HomeworkSetModel): HomeworkSet {
+export function normalizeHomeworkSetRecord(homework: HomeworkSetModel): HomeworkSet {
   const id = homework._id?.toString() || homework.id;
   const availableUntil = homework.availableUntil || homework.dueAt;
   const availableFrom = homework.availableFrom || homework.createdAt || new Date(0).toISOString();

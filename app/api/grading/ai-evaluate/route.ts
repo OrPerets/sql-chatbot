@@ -1,10 +1,11 @@
+import { checkGradingCohort } from "@/lib/grading-cohort";
 import { gradingAccessError } from "@/lib/grading-access";
 import { NextResponse } from "next/server";
 import { evaluateAnswer, type AIGradingResult } from "@/lib/ai-grading";
 import { buildGradingInput, makeGradedAnswers } from "@/lib/grading-inputs";
 import { getHomeworkSetById } from "@/lib/homework";
 import { getRenderedQuestionsForStudent } from "@/lib/student-questions";
-import { getSubmissionById, saveMichaelGradeIfSubmitted } from "@/lib/submissions";
+import { getSubmissionById, saveMichaelDraftIfSubmitted } from "@/lib/submissions";
 import { hasAnswerText } from "@/app/homework/utils/answers";
 
 export const maxDuration = 60;
@@ -22,6 +23,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Choose one submitted assignment to grade." }, { status: 400 });
     }
 
+    const outsideCohort = await checkGradingCohort(request, submissionIds, homeworkSetId);
+    if (outsideCohort) return outsideCohort;
     const [homework, submission] = await Promise.all([
       getHomeworkSetById(homeworkSetId),
       getSubmissionById(submissionIds[0], true),
@@ -59,12 +62,12 @@ export async function POST(request: Request) {
       results.push(...await Promise.all(inputs.slice(start, start + 5).map(input => evaluateAnswer(input))));
     }
     const { answers, overallScore } = makeGradedAnswers(submission, results, inputs);
-    if (!await saveMichaelGradeIfSubmitted(submission, answers, overallScore)) {
+    if (!await saveMichaelDraftIfSubmitted(submission, answers, overallScore)) {
       return NextResponse.json({ error: "The submission changed during evaluation. Refresh and review it." }, { status: 409 });
     }
     return NextResponse.json({
       success: true,
-      results: [{ submissionId: submission.id, studentId: submission.studentId, results, totalScore: overallScore, gradedAt: new Date().toISOString() }],
+      results: [{ submissionId: submission.id, studentId: submission.studentId, results, totalScore: overallScore, draftSavedAt: new Date().toISOString() }],
       totalSubmissions: 1,
       totalQuestionsGraded: results.length,
     });

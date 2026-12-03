@@ -6,9 +6,9 @@
   --line-strong: rgba(27, 58, 111, 0.24);
   --surface: rgba(255, 255, 255, 0.82);
   --surface-strong: rgba(255, 255, 255, 0.94);
-  --blue: #1d4ed8;
-  --blue-deep: #132c68;
-  --cyan: #0e95bd;
+  --blue: var(--michael-blue);
+  --blue-deep: var(--michael-blue-deep);
+  --cyan: var(--michael-cyan);
   --amber: #b86d12;
   --focus: #f59e0b;
 
@@ -237,7 +237,7 @@
   border-radius: 12px;
   padding: 0 6px;
   color: #ffffff;
-  background: linear-gradient(135deg, #173a83 0%, #1d4ed8 54%, #0e95bd 100%);
+  background: linear-gradient(135deg, var(--michael-navy) 0%, var(--blue) 54%, var(--cyan) 100%);
   box-shadow: 0 20px 42px rgba(29, 78, 216, 0.24);
   font-size: 1.18rem;
   font-weight: 850;

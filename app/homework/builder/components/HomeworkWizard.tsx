@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { homeworkDateTimeInput } from "@/lib/homework-date-utils";
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import {
   createHomeworkSet,
-  publishHomework,
   saveHomeworkDraft,
   type CreateHomeworkPayload,
   type SaveHomeworkDraftPayload,
@@ -30,17 +30,6 @@ const stepConfig: Array<{ id: WizardStepId; labelKey: string }> = [
   { id: "rubric", labelKey: "builder.wizard.step.rubric" },
   { id: "publish", labelKey: "builder.wizard.step.publish" },
 ];
-
-function toDateTimeLocalValue(value?: string): string {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value.slice(0, 16);
-  }
-  const offset = date.getTimezoneOffset();
-  const local = new Date(date.getTime() - offset * 60 * 1000);
-  return local.toISOString().slice(0, 16);
-}
 
 function parseSchema(input: string): Array<{ column: string; type: string }> {
   try {
@@ -88,7 +77,6 @@ function buildDraftPayload(draft: HomeworkDraftState): SaveHomeworkDraftPayload 
     dueAt: draft.metadata.availableUntil,
     availableFrom: draft.metadata.availableFrom,
     availableUntil: draft.metadata.availableUntil,
-    visibility: draft.metadata.visibility,
     homeworkType: draft.metadata.homeworkType,
     datasetPolicy: draft.metadata.datasetPolicy,
     overview: draft.metadata.overview,
@@ -104,7 +92,8 @@ function buildCreatePayload(draft: HomeworkDraftState): CreateHomeworkPayload {
   const base = buildDraftPayload(draft);
   return {
     ...base,
-    published: draft.metadata.visibility === "published",
+    published: false,
+    visibility: "draft",
   };
 }
 
@@ -175,8 +164,8 @@ export function HomeworkWizard({ initialState, existingSetId, initialStep = "met
           metadata: {
             title: serverSet.title,
             courseId: serverSet.courseId,
-            availableFrom: toDateTimeLocalValue(serverSet.availableFrom || serverSet.createdAt),
-            availableUntil: toDateTimeLocalValue(serverSet.availableUntil || serverSet.dueAt),
+            availableFrom: homeworkDateTimeInput(serverSet.availableFrom || serverSet.createdAt),
+            availableUntil: homeworkDateTimeInput(serverSet.availableUntil || serverSet.dueAt),
             visibility: serverSet.visibility,
             homeworkType: serverSet.homeworkType || "sql",
             datasetPolicy: serverSet.datasetPolicy,
@@ -222,16 +211,6 @@ export function HomeworkWizard({ initialState, existingSetId, initialStep = "met
     onError: (error) => {
       console.error("Failed to save draft", error);
       setAutoSaveState("error");
-    },
-  });
-
-  const publishMutation = useMutation({
-    mutationFn: ({ setId, published }: { setId: string; published: boolean }) => publishHomework(setId, published),
-    onSuccess: (_, variables) => {
-      router.push(`/homework/builder/${variables.setId}/preview`);
-    },
-    onError: (error) => {
-      console.error("Failed to publish homework", error);
     },
   });
 
@@ -314,10 +293,19 @@ export function HomeworkWizard({ initialState, existingSetId, initialStep = "met
 
   const handlePublish = async () => {
     if (!controller.setId || !validationSummary.canPublish) return;
-    await publishMutation.mutateAsync({ setId: controller.setId, published: true });
+    setIsManualSaving(true);
+    try {
+      await saveDraftMutation.mutateAsync({ setId: controller.setId, payload: buildDraftPayload(controller.draft) });
+      const destination = new URLSearchParams(window.location.search).get("returnTo");
+      router.push(`/homework/builder/${controller.setId}/publish${destination ? "?returnTo=" + encodeURIComponent(destination) : ""}`);
+    } catch {
+      setAutoSaveState("error");
+    } finally {
+      setIsManualSaving(false);
+    }
   };
 
-  const publishDisabled = publishMutation.isPending || !controller.setId || !validationSummary.canPublish;
+  const publishDisabled = isManualSaving || saveDraftMutation.isPending || !controller.setId || !validationSummary.canPublish;
 
   return (
     <div className={styles.wizardShell} dir={direction}>

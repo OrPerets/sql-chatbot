@@ -55,7 +55,7 @@
 
 .primaryButton {
   border: 1px solid var(--brand-primary);
-  background: var(--brand-primary);
+  background: var(--michael-action-gradient);
   color: #fff;
 }
 
@@ -185,7 +185,7 @@
 .bulkInput:focus-visible,
 .editorInput:focus-visible,
 .toolbarField:focus-within {
-  border-color: rgba(36, 92, 115, 0.35);
+  border-color: rgba(29, 78, 216, 0.35);
   box-shadow: var(--focus-ring);
 }
 
@@ -198,7 +198,7 @@
 .ghostButton:focus-visible,
 .inlineButton:focus-visible {
   transform: translateY(-1px);
-  border-color: rgba(36, 92, 115, 0.28);
+  border-color: rgba(29, 78, 216, 0.28);
   outline: none;
 }
 
@@ -275,7 +275,7 @@
 }
 
 .selectedRow {
-  background: rgba(36, 92, 115, 0.04);
+  background: rgba(29, 78, 216, 0.04);
 }
 
 .userCell {
@@ -308,8 +308,8 @@
   min-height: 34px;
   padding: 0 10px;
   border-radius: 999px;
-  background: rgba(36, 92, 115, 0.08);
-  color: #245c73;
+  background: rgba(29, 78, 216, 0.08);
+  color: var(--michael-blue);
   font-weight: 700;
 }
 

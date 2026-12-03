@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Plus, Save, ArrowLeft, Database, Table, Columns, List, Edit3, Trash2, Eye } from 'lucide-react';
 import AdminLayout from '@/app/components/admin/AdminLayout';
 import styles from './databases.module.css';
@@ -11,10 +11,12 @@ interface TableDefinition {
   name: string;
   description: string;
   columns: ColumnDefinition[];
+  rows?: Array<Record<string, string | number | boolean | null>>;
 }
 
 interface ColumnDefinition {
   id: string;
+  previousName?: string;
   name: string;
   type: string;
   nullable: boolean;
@@ -43,6 +45,7 @@ interface ExistingDataset {
 
 const DatabaseCreationPage: React.FC = () => {
   const router = useRouter();
+  const datasetIdParam = useSearchParams().get("datasetId");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [currentView, setCurrentView] = useState<'create' | 'list'>('create');
   const [isEditing, setIsEditing] = useState(false);
@@ -143,6 +146,15 @@ const DatabaseCreationPage: React.FC = () => {
     e.preventDefault();
     setIsSubmitting(true);
 
+    const previewTables = formData.tables.map(table => ({
+      name: table.name,
+      description: table.description,
+      columns: table.columns.map(col => col.name),
+      columnDefinitions: table.columns.map(({name, type, nullable, description}) => ({name, type, nullable, description})),
+      ...(table.rows && {rows: table.rows.map(row => Object.fromEntries(table.columns.map(col => [
+        col.name, col.previousName ? row[col.previousName] ?? null : null,
+      ])))}),
+    }));
     try {
       if (isEditing && editingDatasetId) {
         const datasetResponse = await fetch(`/api/datasets/${editingDatasetId}`, {
@@ -155,6 +167,7 @@ const DatabaseCreationPage: React.FC = () => {
             description: formData.description,
             scenario: formData.scenario,
             story: formData.story,
+            previewTables,
           }),
         });
 
@@ -181,6 +194,7 @@ const DatabaseCreationPage: React.FC = () => {
             description: formData.description,
             scenario: formData.scenario,
             story: formData.story,
+            previewTables,
             tags: ['admin-created']
           }),
         });
@@ -189,8 +203,7 @@ const DatabaseCreationPage: React.FC = () => {
           throw new Error('Failed to create dataset');
         }
 
-        const createdDataset = await datasetResponse.json();
-        console.log('Created dataset:', createdDataset);
+        await datasetResponse.json();
         
         alert('מסד הנתונים נוצר בהצלחה!');
         // Reset form
@@ -247,13 +260,15 @@ const DatabaseCreationPage: React.FC = () => {
       const tables: TableDefinition[] = (dataset.previewTables || []).map((table: any, index: number) => ({
         id: `table_${index}`,
         name: table.name || '',
-        description: `Table with ${table.columns?.length || 0} columns`,
+        description: table.description || "",
+        rows: table.rows,
         columns: (table.columns || []).map((colName: string, colIndex: number) => ({
           id: `column_${index}_${colIndex}`,
           name: colName,
-          type: 'VARCHAR(255)', // Default type
-          nullable: true,
-          description: ''
+          previousName: colName,
+          type: table.columnDefinitions?.[colIndex]?.type || 'VARCHAR(255)',
+          nullable: table.columnDefinitions?.[colIndex]?.nullable ?? true,
+          description: table.columnDefinitions?.[colIndex]?.description || ''
         }))
       }));
 
@@ -274,6 +289,10 @@ const DatabaseCreationPage: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    if (datasetIdParam) void handleEditDataset(datasetIdParam);
+  }, [datasetIdParam]);
+
   const canSubmit = formData.name.trim() && 
                    formData.tables.length > 0 &&
                    formData.tables.every(table => 
@@ -293,15 +312,15 @@ const DatabaseCreationPage: React.FC = () => {
       <div className={styles.container}>
         <div className={styles.header}>
           <button 
-            onClick={() => router.back()}
+            onClick={() => router.push("/admin/library")}
             className={styles.backButton}
           >
             <ArrowLeft size={20} />
-            חזור
+            ספריית הקורס
           </button>
           <div className={styles.titleSection}>
             <Database size={32} />
-            <h1>ניהול מסדי נתונים</h1>
+            <h1>{isEditing ? "עריכת מבנה הנתונים" : "מבנה מסדי נתונים"}</h1>
           </div>
           <div className={styles.viewToggle}>
             <button
@@ -434,7 +453,7 @@ const DatabaseCreationPage: React.FC = () => {
                           value={table.description}
                           onChange={(e) => updateTable(table.id, { description: e.target.value })}
                           placeholder="תיאור של מה הטבלה מכילה"
-                          required
+                          required={!isEditing}
                         />
                       </div>
                     </div>

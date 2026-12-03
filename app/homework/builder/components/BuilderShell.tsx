@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import type { PropsWithChildren } from "react";
-import { Bot, BookOpen, LayoutDashboard, PlusSquare } from "lucide-react";
+import { BookOpen, LayoutDashboard, PlusSquare } from "lucide-react";
 import { useHomeworkLocale } from "@/app/homework/context/HomeworkLocaleProvider";
+import { assignmentRosterHref } from "./roster-navigation";
 import styles from "./BuilderShell.module.css";
 
 type BuilderShellProps = PropsWithChildren<{ activePath?: string }>;
@@ -19,11 +20,14 @@ export function BuilderShell({ children, activePath }: BuilderShellProps) {
   const pathname = usePathname();
   const { t, direction } = useHomeworkLocale();
   const currentPath = activePath ?? pathname;
+  const params = useSearchParams();
+  const setId = currentPath?.match(/^\/homework\/builder\/([^/]+)\//)?.[1];
+  const back = assignmentRosterHref(setId, params.get("returnTo"));
 
   const isGradePage = currentPath?.includes("/grade");
   const isPreviewPage = currentPath?.includes("/preview");
   const isFullBleed = isGradePage || isPreviewPage;
-  const isAuthoringPage = currentPath?.includes("/create") || currentPath?.includes("/edit");
+
 
   const isLinkActive = (href: string) => {
     if (!currentPath) return false;
@@ -42,7 +46,7 @@ export function BuilderShell({ children, activePath }: BuilderShellProps) {
             <div>
               <div className={styles.brandEyebrow}>{t("builder.logo")}</div>
               <div className={styles.brandTitle}>{t("builder.shell.title")}</div>
-              <p className={styles.brandSubtitle}>{t("builder.shell.subtitle")}</p>
+
             </div>
           </div>
           <nav className={styles.nav}>
@@ -52,30 +56,16 @@ export function BuilderShell({ children, activePath }: BuilderShellProps) {
               return (
                 <Link
                   key={link.href}
-                  href={link.href}
+                  href={link.href === "/homework/builder" ? back : link.href}
                   className={isActive ? `${styles.navLink} ${styles.active}` : styles.navLink}
                 >
                   <Icon size={18} />
-                  {t(link.labelKey)}
+                  {link.href === "/homework/builder" ? "מטלות והגשות" : t(link.labelKey)}
                 </Link>
               );
             })}
           </nav>
 
-          {!isAuthoringPage && (
-            <div className={styles.assistantCard}>
-              <div className={styles.assistantIcon}>
-                <Bot size={18} />
-              </div>
-              <div>
-                <strong>{t("builder.shell.assistant.title")}</strong>
-                <p>{t("builder.shell.assistant.body")}</p>
-              </div>
-              <Link href="/homework/builder/create" className={styles.assistantCta}>
-                {t("builder.shell.assistant.cta")}
-              </Link>
-            </div>
-          )}
         </aside>
       )}
       <section className={styles.content}>{children}</section>

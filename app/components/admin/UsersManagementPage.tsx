@@ -71,7 +71,7 @@ function buildClassOptions(payload: unknown): Class[] {
   return [{ id: 0, name: "כל הכיתות" }, ...normalizeClasses(payload)];
 }
 
-export default function UsersManagementPage() {
+export default function UsersManagementPage({ sharedSearch, onSearch }: { sharedSearch?: string; onSearch?: (value: string) => void } = {}) {
   const { currentAdminEmail, academicPeriod, academicPeriodQuery } = useAdminShell();
   const searchParams = useSearchParams();
 
@@ -81,7 +81,9 @@ export default function UsersManagementPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [searchTerm, setSearchTerm] = useState("");
+  const [localSearch, setLocalSearch] = useState("");
+  const searchTerm = sharedSearch ?? localSearch;
+  const setSearchTerm = onSearch ?? setLocalSearch;
   const [selectedClass, setSelectedClass] = useState(0);
   const [selectedUserKeys, setSelectedUserKeys] = useState<string[]>([]);
   const [editorMode, setEditorMode] = useState<EditorMode>(null);
@@ -348,11 +350,7 @@ export default function UsersManagementPage() {
     <div className={styles.page}>
       <div className={styles.header}>
         <div className={styles.titleBlock}>
-          <h1 className={styles.title}>ניהול משתמשים</h1>
-          <p className={styles.description}>
-            כל פעולות המשתמשים במקום אחד: יצירה, עריכה, איפוס סיסמה ופעולות מרובות בלי
-            להסתתר בתוך מודאלים.
-          </p>
+          <h2 className={styles.title}>גישה לחשבון</h2>
         </div>
 
         <div className={styles.headerActions}>
@@ -370,37 +368,18 @@ export default function UsersManagementPage() {
       {error && <div className={`${styles.notice} ${styles.noticeError}`}>{error}</div>}
       {success && <div className={`${styles.notice} ${styles.noticeSuccess}`}>{success}</div>}
 
-      <div className={styles.summaryGrid}>
-        <div className={styles.summaryCard}>
-          <p className={styles.summaryLabel}>משתמשים במערכת</p>
-          <p className={styles.summaryValue}>{loading ? "..." : users.length}</p>
-        </div>
-        <div className={styles.summaryCard}>
-          <p className={styles.summaryLabel}>משתמשים מסוננים</p>
-          <p className={styles.summaryValue}>{loading ? "..." : filteredUsers.length}</p>
-        </div>
-        <div className={styles.summaryCard}>
-          <p className={styles.summaryLabel}>נבחרו לפעולה</p>
-          <p className={styles.summaryValue}>{selectedUserKeys.length}</p>
-        </div>
-        <div className={styles.summaryCard}>
-          <p className={styles.summaryLabel}>פתח/ערוך מהיר</p>
-          <p className={styles.summaryValue}>{editorMode === "edit" ? "עריכה" : editorMode === "add" ? "יצירה" : "הכן"}</p>
-        </div>
-      </div>
-
       <div className={styles.toolbar}>
         <div className={styles.toolbarField}>
           <Search size={18} color="#64748b" />
           <input
             value={searchTerm}
             onChange={(event) => setSearchTerm(event.target.value)}
-            placeholder="חפש לפי שם, אימייל או סמסטר"
+            aria-label="חיפוש חשבון" placeholder="חיפוש לפי שם או אימייל"
           />
         </div>
         <div className={styles.toolbarField}>
           <Users size={18} color="#64748b" />
-          <select value={selectedClass} onChange={(event) => setSelectedClass(Number(event.target.value))}>
+          <select aria-label="כיתה" value={selectedClass} onChange={(event) => setSelectedClass(Number(event.target.value))}>
             {classes.map((item, index) => (
               <option key={`class-${item.id}-${index}`} value={item.id}>
                 {item.name}
@@ -410,7 +389,7 @@ export default function UsersManagementPage() {
         </div>
       </div>
 
-      <div className={styles.bulkBar}>
+      {selectedUserKeys.length > 0 && <div className={styles.bulkBar}>
         <div className={styles.bulkMeta}>
           פעולות מרובות
           <span className={styles.bulkHint}>
@@ -451,14 +430,13 @@ export default function UsersManagementPage() {
         </button>
       </div>
 
-      <div className={styles.splitLayout}>
+      }
+      <div className={styles.splitLayout} style={!editorMode ? {gridTemplateColumns: "minmax(0, 1fr)"} : undefined}>
         <section className={styles.listPanel}>
           <div className={styles.panelHeader}>
             <div>
               <h2 className={styles.panelTitle}>רשימת משתמשים</h2>
-              <p className={styles.panelCaption}>
-                לחיצה על שורה פותחת עריכה צדדית, בלי לאבד את ההקשר של הרשימה.
-              </p>
+              <small>{loading ? "בטעינה…" : filteredUsers.length + " חשבונות"}</small>
             </div>
             <label className={styles.inlineButton}>
               <input
@@ -529,7 +507,7 @@ export default function UsersManagementPage() {
           </div>
         </section>
 
-        <aside className={styles.editorPanel}>
+        {editorMode && <aside className={styles.editorPanel}>
           <div className={styles.editorHeader}>
             <div>
               <h2 className={styles.editorTitle}>
@@ -539,13 +517,7 @@ export default function UsersManagementPage() {
                     ? "עריכת משתמש"
                     : "פאנל פעולה"}
               </h2>
-              <p className={styles.editorDescription}>
-                {editorMode === "add"
-                  ? "פתיחת משתמש חדש בלי לקפוץ למודאל."
-                  : editorMode === "edit"
-                    ? "העדכון נשאר צמוד לרשימה, כך שההקשר נשמר."
-                    : "בחר שורה מהרשימה או פתח יצירת משתמש חדש."}
-              </p>
+
             </div>
 
             {editorMode ? (
@@ -650,7 +622,7 @@ export default function UsersManagementPage() {
               "משתמש חדש" כדי להתחיל יצירה.
             </div>
           )}
-        </aside>
+        </aside>}
       </div>
     </div>
   );

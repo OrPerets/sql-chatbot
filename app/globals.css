@@ -17,6 +17,16 @@
   --hw-primary-700: #1d4ed8;
   --hw-primary-800: #1e40af;
   --hw-primary-900: #1e3a8a;
+
+  /* Michael's sign-in and landing palette, shared by the lecturer workspace. */
+  --michael-blue: var(--hw-primary-700);
+  --michael-navy: #173a83;
+  --michael-blue-deep: #132c68;
+  --michael-cyan: #0e95bd;
+  --michael-gradient-stops: var(--michael-navy) 0%, var(--michael-blue) 58%, var(--michael-cyan) 100%;
+  --michael-gradient: linear-gradient(135deg, var(--michael-gradient-stops));
+  --michael-action-gradient: linear-gradient(135deg, var(--michael-navy), var(--michael-blue));
+  --michael-gradient-hover: linear-gradient(135deg, var(--michael-blue-deep), var(--hw-primary-800));
   
   /* Color Palette - Secondary */
   --hw-secondary-50: #f0f9ff;

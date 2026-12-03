@@ -1,6 +1,7 @@
 import { Db, ObjectId } from 'mongodb';
 import { connectToDatabase, COLLECTIONS } from './database';
 import { generateId } from './models';
+import { resolveHomeworkSetIdAliases } from "./homework-set-ids";
 import { TemplateSystem } from './template-system';
 import type { 
   QuestionTemplate, 
@@ -323,7 +324,7 @@ export class TemplateService {
   async getInstantiatedQuestionsByStudent(studentId: string, homeworkSetId?: string): Promise<InstantiatedQuestion[]> {
     const filter: any = { studentId };
     if (homeworkSetId) {
-      filter.homeworkSetId = homeworkSetId;
+      filter.homeworkSetId = { $in: await resolveHomeworkSetIdAliases(this.db, homeworkSetId) };
     }
 
     const questions = await this.db

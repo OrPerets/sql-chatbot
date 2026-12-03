@@ -1,4 +1,4 @@
-import type { HomeworkAvailabilityState } from "@/app/homework/types";
+import type { HomeworkAvailabilityState, HomeworkSet, Question } from "@/app/homework/types";
 import type { HomeworkDraftState, MetadataDraft, QuestionDraft } from "./types";
 import { validateQuestionParameters } from "@/app/homework/utils/inline-question-parameters";
 
@@ -43,7 +43,7 @@ function validateQuestion(question: QuestionDraft, index: number): QuestionValid
   return {
     id: question.id,
     index,
-    hasPrompt: question.isParametric ? Boolean(question.templateId?.trim()) : Boolean(question.prompt.trim()),
+    hasPrompt: Boolean(question.prompt?.trim() || question.templateId?.trim()),
     hasExpectedOutput:
       Boolean(question.isParametric && question.templateId?.trim()) ||
       Boolean(question.expectedOutputDescription.trim()) ||
@@ -133,4 +133,38 @@ export function resolveBuilderDashboardStatus(input: {
   }
 
   return "open";
+}
+
+/** Run the same checks on the saved assignment for the review screen and publish action. */
+export function validateSavedHomework(homework: HomeworkSet, questions: Question[]) {
+  return validateHomeworkDraft({
+    metadata: {
+      title: homework.title ?? "",
+      courseId: homework.courseId ?? "",
+      availableFrom: homework.availableFrom || homework.createdAt,
+      availableUntil: homework.availableUntil || homework.dueAt,
+      visibility: homework.visibility,
+      homeworkType: homework.homeworkType || "sql",
+    },
+    dataset: {
+      selectedDatasetId:
+        homework.selectedDatasetId || questions.find((question) => question.datasetId)?.datasetId,
+    },
+    questions: questions.map((question) => ({
+      id: question.id,
+      prompt: question.prompt ?? "",
+      instructions: question.instructions ?? "",
+      expectedOutputDescription: question.expectedOutputDescription ?? "",
+      expectedResultSchema: JSON.stringify(question.expectedResultSchema ?? []),
+      starterSql: question.starterSql ?? "",
+      points: question.points,
+      maxAttempts: question.maxAttempts,
+      rubric: question.gradingRubric ?? [],
+      evaluationMode: question.evaluationMode ?? "auto",
+      isParametric: Boolean(question.templateId),
+      templateId: question.templateId,
+      parameterMode: question.parameterMode,
+      parameters: question.parameters,
+    })),
+  });
 }

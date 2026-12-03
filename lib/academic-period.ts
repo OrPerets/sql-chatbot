@@ -81,6 +81,17 @@ export function isPrivilegedUserRecord(user: {
     || PRIVILEGED_ROLES.includes(role);
 }
 
+export function buildCohortQuery(period?: AcademicPeriod | null) {
+  if (!period) return {};
+  const label = ACADEMIC_SEMESTER_OPTIONS.find(option => option.value === period.semester)?.label;
+  const semesters: Array<number | string> = [period.semester, String(period.semester)];
+  if (label) semesters.push(label, label.toLowerCase());
+  return {
+    year: { $in: [period.year, String(period.year)] },
+    semester: { $in: semesters },
+  };
+}
+
 export function buildAcademicPeriodUserQuery(period?: AcademicPeriod | null) {
   if (!period) {
     return {};
@@ -96,8 +107,7 @@ export function buildAcademicPeriodUserQuery(period?: AcademicPeriod | null) {
         $and: [
           { email: { $nin: adminEmails } },
           { role: { $nin: PRIVILEGED_ROLES } },
-          { year: period.year },
-          { semester: period.semester },
+          buildCohortQuery(period),
         ],
       },
     ],

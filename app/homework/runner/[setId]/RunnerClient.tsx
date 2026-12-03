@@ -366,13 +366,24 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
 
   const questionsQuery = useQuery({
     queryKey: ["homework", setId, "questions", studentId],
-    queryFn: () => getHomeworkQuestions(setId, studentId),
+    queryFn: () => getHomeworkQuestions(setId, studentId, isPreviewContext),
   });
 
   const submissionQuery = useQuery({
     queryKey: ["submission", setId, studentId],
     queryFn: () => getSubmission(setId, studentId),
-    enabled: Boolean(setId && studentId),
+    enabled: Boolean(setId && studentId) && !isPreviewContext,
+    initialData: isPreviewContext
+      ? {
+          id: "preview-" + setId,
+          studentId,
+          homeworkSetId: setId,
+          attemptNumber: 1,
+          answers: {},
+          overallScore: 0,
+          status: "in_progress" as const,
+        }
+      : undefined,
   });
   const coinsConfigQuery = useQuery<CoinsConfigResponse>({
     queryKey: ["coins-config", "homework-hints"],
@@ -518,6 +529,7 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
 
   const finalizeAnalytics = useCallback(
     async (questionId: string) => {
+      if (isPreviewContext) return;
       const state = analyticsRef.current[questionId];
       if (!state) return;
 
@@ -561,7 +573,7 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
         console.error("Failed to submit question analytics", error);
       }
     },
-    [setId, studentId, submissionQuery.data]
+    [setId, studentId, submissionQuery.data, isPreviewContext]
   );
 
   useEffect(() => {
@@ -651,7 +663,7 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
         return updatedSubmission;
       });
       
-      queryClient.invalidateQueries({ queryKey: ["submission", setId, studentId] });
+      if (!isPreviewContext) queryClient.invalidateQueries({ queryKey: ["submission", setId, studentId] });
     },
     onError: (error) => {
       console.error("❌ SQL execution failed", error);
@@ -741,6 +753,7 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
 
   const scheduleAutosave = useCallback(
     (questionId: string, value: string) => {
+      if (isPreviewContext) return;
       const pending = pendingRef.current[questionId];
       if (pending) {
         window.clearTimeout(pending.timer);
@@ -753,7 +766,7 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
         }, AUTOSAVE_DELAY),
       };
     },
-    [autosaveMutation],
+    [autosaveMutation, isPreviewContext],
   );
 
   useEffect(() => clearPendingSaves, [clearPendingSaves]);
@@ -818,7 +831,7 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
     console.log("🔴 handleExecute called", {
       activeQuestionId,
       hasSubmission: !!submissionQuery.data,
-      sql: editorValues[activeQuestionId]
+      sql: activeQuestionId ? editorValues[activeQuestionId] : undefined
     });
     
     if (!activeQuestionId) {
@@ -838,13 +851,14 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
 
     executeMutation.mutate({
       setId,
+      preview: isPreviewContext,
       submissionId: submissionQuery.data.id,
       questionId: activeQuestionId,
       sql,
       studentId,
       attemptNumber: submissionQuery.data.attemptNumber,
     });
-  }, [activeQuestionId, clearPendingSave, editorValues, executeMutation, recordExecutionStart, setId, studentId, submissionQuery.data]);
+  }, [activeQuestionId, clearPendingSave, editorValues, executeMutation, recordExecutionStart, setId, studentId, submissionQuery.data, isPreviewContext]);
 
   const submission = submissionQuery.data;
   const homework = homeworkQuery.data;
@@ -1026,7 +1040,9 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
       <SubmittedPage 
         homeworkTitle={homework?.title}
         submittedAt={submission.submittedAt}
-        studentId={studentId}
+        report={submission.releasedFeedback}
+        releasedAt={submission.releasedAt}
+        legacyScore={submission.status === "graded" && !submission.releasedAt ? submission.overallScore : undefined}
       />
     );
   }
@@ -1218,6 +1234,15 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
                 <div dir="ltr" style={{ width: '100%', height: '100%' }}>
                   <Editor
                     height="260px"
+                    loading={isPreviewContext ? (
+                      <textarea
+                        aria-label="SQL בתצוגת סטודנט"
+                        dir="ltr"
+                        style={{width:"100%", minHeight:250, padding:12, fontFamily:"monospace"}}
+                        value={activeQuestionId ? (editorValues[activeQuestionId] || "") : ""}
+                        onChange={event => {if (activeQuestionId) handleSqlChange(activeQuestionId, event.target.value);}}
+                      />
+                    ) : undefined}
                     value={activeQuestionId ? (editorValues[activeQuestionId] || "") : ""}
                     defaultLanguage="sql"
                     options={{

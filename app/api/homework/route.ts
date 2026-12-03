@@ -1,3 +1,4 @@
+import { AdminAuthError, requireInstructorOrAdmin } from "@/lib/admin-auth";
 import { NextResponse } from "next/server";
 import {
   listHomeworkSets,
@@ -46,6 +47,7 @@ export async function GET(request: Request) {
     });
 
     const includeHidden = isElevatedRole(role);
+    if (includeHidden) await requireInstructorOrAdmin(request);
     const overridesBySet = userEmail
       ? await getHomeworkAccessOverridesForUser(userEmail)
       : new Map();
@@ -86,6 +88,7 @@ export async function GET(request: Request) {
       totalPages: Math.ceil(items.length / pageSize) || 1,
     });
   } catch (error) {
+    if (error instanceof AdminAuthError) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     console.error('Error fetching homework sets:', error);
     return NextResponse.json(
       { error: 'Failed to fetch homework sets' },
@@ -96,6 +99,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const lecturer = await requireInstructorOrAdmin(request);
     const payload = await request.json();
     
     const homeworkData: Omit<HomeworkSet, 'id' | 'createdAt' | 'updatedAt'> = {
@@ -104,12 +108,13 @@ export async function POST(request: Request) {
       dueAt: payload.dueAt || payload.availableUntil || new Date().toISOString(),
       availableFrom: payload.availableFrom || new Date().toISOString(),
       availableUntil: payload.availableUntil || payload.dueAt || new Date().toISOString(),
-      published: payload.published || false,
+      published: false,
       entryMode: payload.entryMode || "listed",
       datasetPolicy: payload.datasetPolicy || "shared",
       questionOrder: payload.questionOrder || [],
-      visibility: payload.visibility || "draft",
-      createdBy: payload.createdBy || "instructor-1", // TODO: Get from auth
+      visibility: "draft",
+      createdBy: lecturer.email,
+      homeworkType: payload.homeworkType,
       overview: payload.overview,
       backgroundStory: payload.backgroundStory,
       selectedDatasetId: payload.selectedDatasetId,
@@ -119,6 +124,7 @@ export async function POST(request: Request) {
     const created = await createHomeworkSet(homeworkData);
     return NextResponse.json(created, { status: 201 });
   } catch (error) {
+    if (error instanceof AdminAuthError) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     console.error('Error creating homework set:', error);
     return NextResponse.json(
       { error: 'Failed to create homework set' },

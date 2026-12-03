@@ -41,7 +41,7 @@
   gap: var(--space-2);
   border: 1px solid var(--brand-primary);
   border-radius: var(--radius-lg);
-  background: var(--brand-primary);
+  background: var(--michael-action-gradient);
   color: white;
   font-weight: var(--font-bold);
   padding: 0 var(--space-4);
@@ -126,7 +126,7 @@
 }
 
 .searchInput:focus {
-  border-color: rgba(36, 92, 115, 0.35);
+  border-color: rgba(29, 78, 216, 0.35);
   background: var(--color-neutral-0);
   box-shadow: var(--focus-ring);
   outline: none;
@@ -153,7 +153,7 @@
 
 .templateCard:hover {
   transform: translateY(-2px);
-  border-color: rgba(36, 92, 115, 0.24);
+  border-color: rgba(29, 78, 216, 0.24);
   box-shadow: 0 18px 38px rgba(15, 23, 42, 0.08);
 }
 
@@ -196,8 +196,8 @@
 
 .actionButton:hover,
 .actionButton:focus-visible {
-  border-color: rgba(36, 92, 115, 0.28);
-  background: rgba(36, 92, 115, 0.08);
+  border-color: rgba(29, 78, 216, 0.28);
+  background: rgba(29, 78, 216, 0.08);
   color: var(--brand-primary);
   outline: none;
 }
@@ -286,7 +286,7 @@
   align-items: center;
   min-height: 28px;
   border-radius: 999px;
-  background: rgba(36, 92, 115, 0.1);
+  background: rgba(29, 78, 216, 0.1);
   color: var(--brand-primary);
   font-size: var(--text-xs);
   font-weight: var(--font-bold);

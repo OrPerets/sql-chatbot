@@ -1,3 +1,4 @@
+import { gradingCohort } from "@/lib/grading-cohort";
 import { gradingAccessError } from "@/lib/grading-access";
 import { NextResponse } from "next/server";
 import { getSubmissionSummaries } from "@/lib/submissions";
@@ -11,7 +12,9 @@ export async function POST(request: Request, { params }: RouteParams) {
   if (denied) return denied;
 
   const { setId } = await params;
-  const summaries = await getSubmissionSummaries(setId);
+  const cohort = await gradingCohort(request, setId);
+  if (cohort instanceof Response) return cohort;
+  const summaries = await getSubmissionSummaries(setId, cohort);
   const finalizedCount = summaries.filter(submission => submission.status === "graded").length;
   return NextResponse.json({
     updated: 0, submissions: [], finalizedCount,

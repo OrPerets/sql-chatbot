@@ -95,11 +95,6 @@ export async function GET(request: NextRequest) {
         }
         
         // Calculate averages
-        if (profile.averageGrade && profile.averageGrade > 0) {
-          totalGrade += profile.averageGrade
-          gradeCount++
-        }
-        
         if (profile.engagementMetrics?.chatSessions) {
           totalEngagement += profile.engagementMetrics.chatSessions
           engagementCount++
@@ -112,6 +107,10 @@ export async function GET(request: NextRequest) {
 
         const summary = summaries.get(String(profile._id?.toString?.() || profile.userId))
         if (summary) {
+          if (summary.scoreSummary.average !== null) {
+            totalGrade += summary.scoreSummary.average
+            gradeCount++
+          }
           freshnessDistribution[summary.freshnessStatus] += 1
           if (summary.flags.needsReview) needsReview += 1
           if (summary.flags.missingSubmissions) missingSubmissions += 1

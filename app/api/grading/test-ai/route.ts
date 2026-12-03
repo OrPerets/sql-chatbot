@@ -1,3 +1,4 @@
+import { gradingCohort } from "@/lib/grading-cohort";
 import { gradingAccessError } from "@/lib/grading-access";
 import { NextResponse } from "next/server";
 import { evaluateAnswer } from "@/lib/ai-grading";
@@ -28,7 +29,9 @@ export async function POST(request: Request) {
         (additionalGradingInstructions !== undefined && typeof additionalGradingInstructions !== "string")) {
       return NextResponse.json({ error: "Choose a homework and question to preview." }, { status: 400 });
     }
-    const [homework, summaries] = await Promise.all([getHomeworkSetById(homeworkSetId), getSubmissionSummaries(homeworkSetId)]);
+    const cohort = await gradingCohort(request, homeworkSetId);
+    if (cohort instanceof Response) return cohort;
+    const [homework, summaries] = await Promise.all([getHomeworkSetById(homeworkSetId), getSubmissionSummaries(homeworkSetId, cohort)]);
     if (!homework) return NextResponse.json({ error: "Homework not found." }, { status: 404 });
 
     const priority = [...spreadAcrossDates(summaries, "submitted"), ...spreadAcrossDates(summaries, "graded")];

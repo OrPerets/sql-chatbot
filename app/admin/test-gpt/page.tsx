@@ -1,7 +1,7 @@
 "use client";
 
-import AdminShell from "@/app/components/admin/AdminShell";
-import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
+import AdminShell, { useAdminShell } from "@/app/components/admin/AdminShell";
+import { ChangeEvent, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { Bot, BrainCircuit, FileText, Loader2, Send, Sparkles, Trash2 } from "lucide-react";
 import type { ResponseCitation, ResponseTurnMetadata } from "@/lib/openai/contracts";
@@ -62,7 +62,11 @@ function formatBytes(bytes?: number) {
 }
 
 export default function TestGptPage() {
-  const [currentAdminEmail, setCurrentAdminEmail] = useState<string | null>(null);
+  return <AdminShell><TestConsole /></AdminShell>;
+}
+
+function TestConsole() {
+  const { currentAdminEmail } = useAdminShell();
   const [prompt, setPrompt] = useState("");
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>("medium");
   const [includeReasoningSummary, setIncludeReasoningSummary] = useState(true);
@@ -77,18 +81,6 @@ export default function TestGptPage() {
   const [eventLog, setEventLog] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    const storedUser = localStorage.getItem("currentUser");
-    if (!storedUser) {
-      window.location.href = "/";
-      return;
-    }
-
-    const user = JSON.parse(storedUser) as { email?: string };
-    const email = typeof user.email === "string" ? user.email.toLowerCase() : null;
-    setCurrentAdminEmail(email);
-  }, []);
 
   const adminHeaders = useMemo(() => {
     if (!currentAdminEmail) {
@@ -300,7 +292,6 @@ export default function TestGptPage() {
   };
 
   return (
-    <AdminShell>
       <div className={styles.page}>
       <div className={styles.hero}>
         <div>
@@ -517,6 +508,5 @@ export default function TestGptPage() {
         </article>
       </section>
       </div>
-    </AdminShell>
   );
 }

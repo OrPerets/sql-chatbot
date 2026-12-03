@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { buildReleasePreview } from "@/lib/release-preview";
 import { SubmissionsService } from "@/lib/submissions";
 import type { Submission, GradeReviewUpdate } from "@/app/homework/types";
 import type { Db } from "mongodb";
@@ -15,6 +16,11 @@ function setup(status: Submission["status"] = "submitted", legacy = false) {
   };
   if (legacy) delete (record as Partial<Submission>).attemptNumber;
   const coll = {
+    updateOne: jest.fn(async (filter, change) => {
+      if (record.gradingDraft || record.status !== filter.status || (filter.updatedAt && record.updatedAt !== filter.updatedAt)) return { modifiedCount: 0 };
+      record = { ...record, ...change.$set };
+      return { modifiedCount: 1 };
+    }),
     findOne: jest.fn(async () => structuredClone(record)),
     findOneAndUpdate: jest.fn(async (filter, update) => {
       if ((record.updatedAt ?? null) !== filter.updatedAt || record.status !== filter.status || (record.attemptNumber ?? null) !== filter.attemptNumber) return null;
@@ -24,8 +30,12 @@ function setup(status: Submission["status"] = "submitted", legacy = false) {
     }),
   };
   const service = new SubmissionsService({ collection: () => coll } as unknown as Db);
-  const write = (action: GradeReviewUpdate["action"], feedback: GradeReviewUpdate["feedback"], at = record.updatedAt ?? null) =>
-    service.gradeSubmission("s", { action, feedback, expectedUpdatedAt: at, expectedStatus: record.status as "submitted" | "graded", attemptNumber: 1 });
+  const write = async (action: GradeReviewUpdate["action"], feedback: GradeReviewUpdate["feedback"], at = record.updatedAt ?? null) => {
+    const current = (await service.getSubmissionById("s", true))!;
+    const preview = action === "finalize" ? await buildReleasePreview(current) : null;
+    const confirmation = preview ? {releaseId: preview.releaseId, previewDigest: preview.digest} : {};
+    return service.gradeSubmission("s", { action, feedback, ...confirmation, expectedUpdatedAt: at, expectedStatus: record.status as "submitted" | "graded", attemptNumber: 1 });
+  };
   return { service, coll, write };
 }
 
@@ -40,7 +50,8 @@ it("keeps drafts private across reloads and only publishes a complete, explicitl
   expect(visible!.answers.b.feedback).toBeUndefined();
   expect((await service.getSubmissionById("s", true))!.answers.b.feedback?.instructorNotes).toBe("Partial review");
   await expect(write("finalize", {})).rejects.toMatchObject({ status: 422 });
-  const final = await write("finalize", { b: { score: 1.5 } });
+  await write("draft", { b: { score: 1.5 } });
+  const final = await write("finalize", {});
   expect(final).toMatchObject({status: "graded", overallScore: 3.75, gradedAt: expect.any(String)});
   expect(final).not.toHaveProperty("gradingDraft");
   expect((await service.getSubmissionById("s"))!.answers.b.feedback).toMatchObject({score: 1.5, instructorNotes: "Partial review"});
@@ -101,4 +112,42 @@ it("stores only server-computed execution feedback on the matching open attempt 
   await expect(service.executeSqlForSubmission(payload)).rejects.toMatchObject({status:409});
   await expect(service.executeSqlForSubmission({...payload, questionId:"unassigned"})).rejects.toMatchObject({status:404});
   expect(run).toHaveBeenCalledTimes(2);
+});
+
+it("makes suggestions private, preserves lecturer overrides and releases the exact preview once", async () => {
+  const { service, coll, write } = setup();
+  const original = (await service.getSubmissionById("s", true))!;
+  const suggested = { ...original.answers, a: {sql:"SELECT 1", feedback: {questionId:"a", score:7,
+    instructorNotes:"Suggested feedback", instructorNotesSource:"michael" as const,
+    michaelEvaluation:{score:7, confidence:90, comment:"Suggested feedback", queryCorrectness:80, outputCorrectness:75}, rubricBreakdown:[]}} };
+  expect(await service.saveMichaelDraftIfSubmitted(original, suggested, 7)).toBe(true);
+  expect(await service.saveMichaelDraftIfSubmitted(original, suggested, 7)).toBe(false);
+  const privateReview = (await service.getSubmissionById("s", true))!;
+  expect(privateReview.answers.a.feedback?.score).toBe(7);
+  const before = (await service.getSubmissionById("s"))!;
+  expect(before.status).toBe("submitted");
+  expect(before.answers.a.feedback?.score).toBe(4);
+  expect(before.releasedFeedback).toBeUndefined();
+  await expect(write("finalize", {})).rejects.toMatchObject({status:422});
+  await write("draft", {a:{score:6,instructorNotes:"Edited feedback",instructorNotesSource:"instructor"}, b:{score:0}});
+  const review = (await service.getSubmissionById("s", true))!;
+  expect(review.answers.a.feedback?.michaelEvaluation?.score).toBe(7);
+  const projection = await buildReleasePreview(review);
+  const release = { action:"finalize" as const, expectedStatus:"submitted" as const, expectedUpdatedAt:review.updatedAt!,
+    attemptNumber:1, releaseId:projection.releaseId, previewDigest:projection.digest, feedback:{} };
+  await expect(service.gradeSubmission("s", { ...release, previewDigest:"a".repeat(64) })).rejects.toMatchObject({status:409});
+  const first = await service.gradeSubmission("s", release);
+  const writes = coll.findOneAndUpdate.mock.calls.length;
+  expect(first?.releasedFeedback).toEqual(projection.report);
+  const second = await service.gradeSubmission("s", release);
+  expect(second?.releasedAt).toBe(first?.releasedAt);
+  const learner = await service.getSubmissionById("s", false, {studentIds:["learner"]});
+  expect(learner?.answers.a.feedback?.instructorNotes).toBe("Edited feedback");
+  expect(JSON.stringify(learner)).not.toContain("michaelEvaluation");
+  expect(JSON.stringify(learner)).not.toContain("Suggested feedback");
+  expect(coll.findOneAndUpdate).toHaveBeenCalledTimes(writes);
+  await write("draft", {a:{score:5,instructorNotes:"Private correction"}});
+  const current = await service.getSubmissionById("s");
+  expect(current?.releasedFeedback).toEqual(projection.report);
+  expect(JSON.stringify(current)).not.toContain("Private correction");
 });

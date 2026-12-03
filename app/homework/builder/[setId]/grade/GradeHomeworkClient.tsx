@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import Link from "next/link";
+import { ReleasedFeedbackCard } from "@/app/homework/components/ReleasedFeedbackCard";
 import { Info, X } from "lucide-react";
+import { answerKeysByStudent, catalogAnswers, buildQuestionLookup, resolveQuestionFromLookup, reviewAnswerId } from "./grading-questions";
 import { GradeWorkspaceHeader } from "./GradeWorkspaceHeader";
 import shell from "./grade-workspace.module.css";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -16,14 +18,17 @@ import {
   getSubmissionById,
   gradeSubmission,
   gradeSubmissions,
+  type GradingScope,
   listSubmissions,
   listSubmissionSummaries,
 } from "@/app/homework/services/submissionService";
 import { GradingInsights } from "./GradingInsights";
-import { MichaelApplyDialog, MichaelPreviewDialog, GradingShortcuts, type MichaelPreviewResponse } from "./MichaelGradingDialogs";
+import { GradingDialog, MichaelApplyDialog, MichaelPreviewDialog, GradingShortcuts, type MichaelPreviewResponse } from "./MichaelGradingDialogs";
 import { useHomeworkLocale } from "@/app/homework/context/HomeworkLocaleProvider";
-import type { Question, Submission, SubmissionSummary, SqlAnswer } from "@/app/homework/types";
+import type { AcademicPeriod } from "@/lib/academic-period";
+import type { Question, ReleasedFeedback, Submission, SubmissionSummary, SqlAnswer } from "@/app/homework/types";
 import detailUi from "./grade-detail.module.css";
+import dialogUi from "./grade-insights.module.css";
 import { QuestionDetail, StudentDetail } from "./GradeDetailWorkspace";
 import { editAnswers, editableReviewNote, prepareGradeRequest, removeSavedEdits, type GradeRequest, type AnswerEdit, type ReviewEdits } from "./grade-detail-edits";
 import { remainingGradeAnswers } from "@/lib/grading-review";
@@ -44,34 +49,17 @@ interface CommentBankEntry {
 }
 
 interface GradeHomeworkClientProps {
+  period?: AcademicPeriod;
   setId: string;
+  initialQuestion?: string;
+  initialSubmission?: string;
+  returnTo?: string;
 }
 
 type ViewMode = "student" | "question";
 type FilterStatus = "all" | SubmissionSummary["status"];
 type SortField = "name" | "score" | "status" | "date";
 type SortDirection = "asc" | "desc";
-
-function buildQuestionLookup(questions: Question[] | undefined) {
-  const lookup = new Map<string, Question>();
-
-  (questions ?? []).forEach((question) => {
-    lookup.set(question.id, question);
-    if (question.templateId && !lookup.has(question.templateId)) {
-      lookup.set(question.templateId, question);
-    }
-  });
-
-  return lookup;
-}
-
-function resolveQuestionFromLookup(
-  questionId: string,
-  fallback: Question | undefined,
-  lookup: Map<string, Question> | undefined,
-) {
-  return lookup?.get(questionId) ?? (fallback?.templateId ? lookup?.get(fallback.templateId) : undefined) ?? fallback;
-}
 
 function getStudentDisplayName(summary: SubmissionSummary | undefined, fallbackStudentId: string) {
   return summary?.studentName || summary?.studentEmail || fallbackStudentId;
@@ -124,21 +112,22 @@ function syncGradedSubmissionsCache(
   queryClient: QueryClient,
   setId: string,
   updatedSubmissions: Submission[],
+  scopeArgs: [] | [GradingScope],
 ) {
   if (updatedSubmissions.length === 0) return;
 
   const byId = new Map(updatedSubmissions.map((submission) => [submission.id, submission]));
 
   updatedSubmissions.forEach((submission) => {
-    queryClient.setQueryData<Submission>(["grading-submission", submission.id], submission);
+    queryClient.setQueryData<Submission>(["grading-submission", submission.id, ...scopeArgs], submission);
   });
 
-  queryClient.setQueryData<Submission[]>(["submissions", setId, "review"], (current) => {
+  queryClient.setQueryData<Submission[]>(["submissions", setId, "review", ...scopeArgs], (current) => {
     if (!current) return current;
     return current.map((submission) => byId.get(submission.id) ?? submission);
   });
 
-  queryClient.setQueryData<SubmissionSummary[]>(["submissions", setId, "summaries"], (current) => {
+  queryClient.setQueryData<SubmissionSummary[]>(["submissions", setId, "summaries", ...scopeArgs], (current) => {
     if (!current) return current;
     return current.map((summary) => {
       const updated = byId.get(summary.id);
@@ -150,18 +139,25 @@ function syncGradedSubmissionsCache(
         hasGradingDraft: Boolean(updated.gradingDraft),
         overallScore: updated.overallScore,
         gradedAt: updated.gradedAt,
+        releasedAt: updated.releasedAt,
       };
     });
   });
 }
 
-export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
+export function GradeHomeworkClient({ setId, initialQuestion, initialSubmission, returnTo, period }: GradeHomeworkClientProps) {
+  const scope = useMemo(() => period ? { ...period, setId } : undefined, [setId, period]);
+  const scopeArgs = useMemo<[] | [GradingScope]>(() => scope ? [scope] : [], [scope]);
+  const scopeQuery = scope ? new URLSearchParams({ setId, year: String(scope.year), semester: String(scope.semester) }).toString() : "";
   const queryClient = useQueryClient();
   const { t, direction } = useHomeworkLocale();
   const [gradeWorkspace, setGradeWorkspace] = useState<"review" | "insights">("review");
-  const [viewMode, setViewMode] = useState<ViewMode>("student");
+  const [viewMode, setViewMode] = useState<ViewMode>(initialQuestion && !initialSubmission ? "question" : "student");
   const [activeSubmissionId, setActiveSubmissionId] = useState<string | null>(null);
   const [activeQuestionId, setActiveQuestionId] = useState<string | null>(null);
+  const initialSelection = useRef({ submission: initialSubmission, question: initialQuestion });
+  const [releasePreview, setReleasePreview] = useState<{ report: ReleasedFeedback; recipient: string; request: GradeRequest } | null>(null);
+  const [loadingPreview, setLoadingPreview] = useState(false);
   const [edits, setEdits] = useState<ReviewEdits>({});
   const [autoTarget, setAutoTarget] = useState<{ submissionId: string; questionId: string } | null>(null);
   const [questionAnswerId, setQuestionAnswerId] = useState<string | null>(null);
@@ -208,33 +204,33 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
   });
 
   const questionsQuery = useQuery({
-    queryKey: ["homework", setId, "questions"],
-    queryFn: () => getHomeworkQuestions(setId),
+    queryKey: ["homework", setId, "grading-questions"],
+    queryFn: () => getHomeworkQuestions(setId, undefined, true),
   });
 
   const summariesQuery = useQuery({
-    queryKey: ["submissions", setId, "summaries"],
-    queryFn: () => listSubmissionSummaries(setId),
+    queryKey: ["submissions", setId, "summaries", ...scopeArgs],
+    queryFn: () => listSubmissionSummaries(setId, ...scopeArgs),
   });
 
   const submissionQuery = useQuery({
-    queryKey: ["grading-submission", activeSubmissionId],
-    queryFn: () => (activeSubmissionId ? getSubmissionById(activeSubmissionId, true) : Promise.resolve(undefined)),
+    queryKey: ["grading-submission", activeSubmissionId, ...scopeArgs],
+    queryFn: () => (activeSubmissionId ? getSubmissionById(activeSubmissionId, true, ...scopeArgs) : Promise.resolve(undefined)),
     enabled: Boolean(activeSubmissionId),
   });
 
   // Fetch all submissions for per-question view
   const allSubmissionsQuery = useQuery({
-    queryKey: ["submissions", setId, "review"],
-    queryFn: () => listSubmissions(setId, true),
+    queryKey: ["submissions", setId, "review", ...scopeArgs],
+    queryFn: () => listSubmissions(setId, true, ...scopeArgs),
     enabled: viewMode === "question" && summariesQuery.isSuccess,
   });
 
   const hasPendingGradeCorrections = allSubmissionsQuery.data?.some(item => item.status === "graded" && item.gradingDraft);
   const finalizedDetails = useQuery({
-    queryKey: ["submissions", setId, "all"],
-    queryFn: () => listSubmissions(setId),
-    enabled: viewMode === "question" && Boolean(hasPendingGradeCorrections),
+    queryKey: ["submissions", setId, "all", ...scopeArgs],
+    queryFn: () => listSubmissions(setId, false, ...scopeArgs),
+    enabled: gradeWorkspace === "insights" || (viewMode === "question" && Boolean(hasPendingGradeCorrections)),
   });
   const statisticsSubmissions = hasPendingGradeCorrections ? finalizedDetails.data : allSubmissionsQuery.data;
 
@@ -339,30 +335,20 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
   );
   const activeStudentId = submissionQuery.data?.studentId ?? activeSubmissionSummary?.studentId ?? null;
 
+  const activeAnswerIds = Object.keys(submissionQuery.data?.answers ?? {});
   const activeStudentQuestionsQuery = useQuery({
-    queryKey: ["homework", setId, "student-questions", activeStudentId],
-    queryFn: () => getHomeworkQuestions(setId, activeStudentId!),
-    enabled: viewMode === "student" && Boolean(activeStudentId),
+    queryKey: ["homework", setId, "grading-questions", activeStudentId, activeAnswerIds],
+    queryFn: () => getHomeworkQuestions(setId, activeStudentId!, false, activeAnswerIds),
+    enabled: gradeWorkspace === "review" && viewMode === "student" && Boolean(submissionQuery.data && activeStudentId),
     staleTime: 5 * 60 * 1000,
   });
 
-  const questionViewStudentIds = useMemo(() => {
-    if (viewMode !== "question") return [];
-
-    const uniqueStudentIds = new Set<string>();
-    (allSubmissionsQuery.data ?? []).forEach((submission) => {
-      if (submission.studentId) {
-        uniqueStudentIds.add(submission.studentId);
-      }
-    });
-
-    return Array.from(uniqueStudentIds).sort();
-  }, [allSubmissionsQuery.data, viewMode]);
-
+  const questionRows = gradeWorkspace === "insights" ? finalizedDetails.data : allSubmissionsQuery.data;
+  const savedQuestionKeys = useMemo(() => answerKeysByStudent(questionRows ?? []), [questionRows]);
   const questionViewStudentQuestionsQuery = useQuery({
-    queryKey: ["homework", setId, "student-question-map", questionViewStudentIds],
-    queryFn: () => getHomeworkQuestionsForStudents(setId, questionViewStudentIds),
-    enabled: viewMode === "question" && questionViewStudentIds.length > 0,
+    queryKey: ["homework", setId, "grading-question-map", savedQuestionKeys],
+    queryFn: () => getHomeworkQuestionsForStudents(setId, Object.keys(savedQuestionKeys), savedQuestionKeys),
+    enabled: (viewMode === "question" || gradeWorkspace === "insights") && Object.keys(savedQuestionKeys).length > 0,
     staleTime: 5 * 60 * 1000,
   });
 
@@ -385,7 +371,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
     const fallback = questionsById.get(questionId);
 
     if (studentId) {
-      if (viewMode === "student" && studentId === activeStudentId) {
+      if (gradeWorkspace === "review" && viewMode === "student" && studentId === activeStudentId) {
         return resolveQuestionFromLookup(questionId, fallback, activeStudentQuestionLookup);
       }
 
@@ -401,7 +387,12 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
     }
 
     return fallback;
-  }, [activeStudentId, activeStudentQuestionLookup, questionViewStudentQuestionLookups, questionsById, viewMode]);
+  }, [activeStudentId, activeStudentQuestionLookup, questionViewStudentQuestionLookups, questionsById, viewMode, gradeWorkspace]);
+
+  const storedAnswerId = useCallback((item: Submission, canonicalId: string) => {
+    const base = questionsById.get(canonicalId);
+    return base ? reviewAnswerId(item, base, getDisplayQuestion(canonicalId, item.studentId)) ?? canonicalId : canonicalId;
+  }, [questionsById, getDisplayQuestion]);
 
   // Filter and sort summaries
   const filteredSummaries = useMemo(() => {
@@ -453,54 +444,62 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
     );
   }, [questionsQuery.data, questionSearch]);
 
+  const missingLinkedSubmission = Boolean(initialSubmission && summariesQuery.isSuccess && !summaries.some(item => item.id === initialSubmission));
   useEffect(() => {
+    if (missingLinkedSubmission) return;
     if (viewMode === "student" && !filteredSummaries.some(item => item.id === activeSubmissionId)) {
-      const next = filteredSummaries.find(item => item.status === "submitted")
+      const linked = filteredSummaries.find(item => item.id === initialSelection.current.submission);
+      if (filteredSummaries.length) initialSelection.current.submission = undefined;
+      const next = linked ?? filteredSummaries.find(item => item.status === "submitted")
         ?? filteredSummaries.find(item => item.status === "graded")
         ?? filteredSummaries[0];
       setActiveSubmissionId(next?.id ?? null);
     }
     if (viewMode === "question" && !filteredQuestions.some(item => item.id === activeQuestionId)) {
-      setActiveQuestionId(filteredQuestions[0]?.id ?? null);
+      const linked = filteredQuestions.find(item => item.id === initialSelection.current.question);
+      if (filteredQuestions.length) initialSelection.current.question = undefined;
+      setActiveQuestionId(linked?.id ?? filteredQuestions[0]?.id ?? null);
     }
-  }, [viewMode, activeSubmissionId, activeQuestionId, filteredSummaries, filteredQuestions]);
+  }, [missingLinkedSubmission, viewMode, activeSubmissionId, activeQuestionId, filteredSummaries, filteredQuestions]);
 
   const editableQueue = useMemo(() => (allSubmissionsQuery.data ?? []).filter(item =>
-    item.status !== "in_progress" && activeQuestionId && hasAnswerText(item.answers[activeQuestionId]) && !completedSubmissions.get(activeQuestionId)?.has(item.id)
-  ), [allSubmissionsQuery.data, activeQuestionId, completedSubmissions]);
+    item.status !== "in_progress" && activeQuestionId && hasAnswerText(item.answers[storedAnswerId(item, activeQuestionId)]) && !completedSubmissions.get(activeQuestionId)?.has(item.id)
+  ), [allSubmissionsQuery.data, activeQuestionId, completedSubmissions, storedAnswerId]);
   const focusedAnswer = editableQueue.find(item => item.id === questionAnswerId) ?? editableQueue[0];
   const selectedQueue = editableQueue.filter(item => selectedStudentIds.has(item.id));
-  const bulkRequests = selectedQueue.flatMap(item => prepareGradeRequest(item, edits[item.id], activeQuestionId!) ?? []);
+  const bulkRequests = selectedQueue.flatMap(item => prepareGradeRequest(item, edits[item.id], storedAnswerId(item, activeQuestionId!)) ?? []);
   const gradeMutation = useMutation({
     mutationFn: async (requests: GradeRequest[]) => {
-      if (requests.length === 1) return [await gradeSubmission(requests[0].submissionId, requests[0].updates)];
-      return gradeSubmissions(requests.map(({ submissionId, updates }) => ({ submissionId, updates })));
+      if (requests.length === 1) return [await gradeSubmission(requests[0].submissionId, requests[0].updates, ...scopeArgs)];
+      return gradeSubmissions(requests.map(({ submissionId, updates }) => ({ submissionId, updates })), ...scopeArgs);
     },
     onMutate: () => { saveLock.current = true; setAutoSaveStatus("saving"); },
     onSuccess: async (updated, requests) => {
-      syncGradedSubmissionsCache(queryClient, setId, updated);
+      if (requests.some(request => request.updates.action === "finalize")) setReleasePreview(null);
+      syncGradedSubmissionsCache(queryClient, setId, updated, scopeArgs);
       const savedIds = new Set(updated.map(item => item.id));
       const saved = requests.filter(request => savedIds.has(request.submissionId));
       setEdits(current => removeSavedEdits(current, saved));
       setAutoSaveStatus("saved");
       setStatusMessage(saved.length < requests.length
-        ? (direction === "rtl" ? "חלק מההגשות השתנו. השינויים שלא נשמרו נשארו בעורך לבדיקה." : "Some submissions changed. Check the remaining edits before saving again.")
+        ? (direction === "rtl" ? `נשמרו ${saved.length} מתוך ${requests.length} טיוטות. שאר העריכות ממתינות לבדיקה.` : `Saved ${saved.length} of ${requests.length} drafts. Review the remaining edits and retry.`)
         : requests.some(request => request.updates.action === "finalize")
-          ? (direction === "rtl" ? "הציון הסופי נשמר." : "Grade finalized.")
+          ? (direction === "rtl" ? "המשוב פורסם לסטודנט." : "Feedback released to the student.")
           : (direction === "rtl" ? "טיוטת הבדיקה נשמרה." : "Review draft saved."));
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["submissions", setId, "summaries"] }),
-        queryClient.invalidateQueries({ queryKey: ["submissions", setId, "review"] }),
-        queryClient.invalidateQueries({ queryKey: ["submissions", setId, "all"] }),
+        queryClient.invalidateQueries({ queryKey: ["submissions", setId, "summaries", ...scopeArgs] }),
+        queryClient.invalidateQueries({ queryKey: ["submissions", setId, "review", ...scopeArgs] }),
+        queryClient.invalidateQueries({ queryKey: ["submissions", setId, "all", ...scopeArgs] }),
         queryClient.invalidateQueries({ queryKey: ["analytics", setId] }),
       ]);
     },
     onError: async (error: Error & { status?: number }) => {
       if (error.status === 409) {
+        setReleasePreview(null);
         setStatusMessage(direction === "rtl" ? "ההגשה השתנתה. יש לבדוק את השינויים מול הגרסה המעודכנת לפני שמירה חוזרת." : "This submission changed. Compare your edits with the refreshed review before saving again.");
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: ["grading-submission"] }),
-          queryClient.invalidateQueries({ queryKey: ["submissions", setId, "review"] }),
+          queryClient.invalidateQueries({ queryKey: ["submissions", setId, "review", ...scopeArgs] }),
         ]);
       } else {
         setStatusMessage(direction === "rtl" ? "השמירה נכשלה. השינויים עדיין זמינים לניסיון נוסף." : "The review could not be saved. Your edits are available to retry.");
@@ -530,20 +529,34 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
       if (bulkRequests.length > 1 && !window.confirm(direction === "rtl" ? `לשמור את השינויים ב-${bulkRequests.length} ההגשות שנבחרו?` : `Save changes to the ${bulkRequests.length} selected submissions?`)) return;
       void persist(bulkRequests)?.catch(() => {});
     } else if (!selectedQueue.length && focusedAnswer) {
-      const request = prepareGradeRequest(focusedAnswer, edits[focusedAnswer.id], activeQuestionId!);
+      const request = prepareGradeRequest(focusedAnswer, edits[focusedAnswer.id], storedAnswerId(focusedAnswer, activeQuestionId!));
       if (request) void persist([request])?.catch(() => {});
     }
   };
-  const finalizeGrade = () => {
+  const previewRelease = async () => {
     const current = submissionQuery.data;
-    if (!current || saveLock.current) return;
-    const request = prepareGradeRequest(current, edits[current.id], undefined, true);
-    if (request && !remainingGradeAnswers(current, request.updates.feedback)) void persist([request])?.catch(() => {});
+    if (!current || saveLock.current || loadingPreview) return;
+    setLoadingPreview(true);
+    try {
+      const pending = prepareGradeRequest(current, edits[current.id]);
+      if (pending && !(await persist([pending]))?.length) return;
+      const response = await fetch(`/api/submissions/by-id/${encodeURIComponent(current.id)}?releasePreview=1${scopeQuery ? "&" + scopeQuery : ""}`, { cache: "no-store" });
+      if (!response.ok) throw new Error("Preview failed");
+      const preview = await response.json() as { report: ReleasedFeedback; digest: string; releaseId: string; updatedAt: string | null; attemptNumber: number; status: "submitted" | "graded" };
+      setReleasePreview({ report: preview.report, recipient: getStudentDisplayName(activeSubmissionSummary, current.studentId), request: {
+        submissionId: current.id, applied: {}, updates: {
+          action: "finalize", feedback: {}, expectedUpdatedAt: preview.updatedAt, expectedStatus: preview.status,
+          attemptNumber: preview.attemptNumber, previewDigest: preview.digest, releaseId: preview.releaseId,
+        },
+      } });
+    } catch {
+      setStatusMessage(direction === "rtl" ? "טעינת התצוגה נכשלה. יש לרענן ולנסות שוב." : "Could not load the preview. Refresh and try again.");
+    } finally { setLoadingPreview(false); }
   };
   const navigate = async (change: () => void) => {
     if (saveLock.current) return;
     const drafts = Object.entries(edits).flatMap(([id, changes]) => {
-      const current = queryClient.getQueryData<Submission>(["grading-submission", id]) ?? allSubmissionsQuery.data?.find(item => item.id === id);
+      const current = queryClient.getQueryData<Submission>(["grading-submission", id, ...scopeArgs]) ?? allSubmissionsQuery.data?.find(item => item.id === id);
       return current ? prepareGradeRequest(current, changes) ?? [] : [];
     });
     if (drafts.length) {
@@ -561,14 +574,18 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
     setAutoTarget(!bulk && targets.length === 1 ? { submissionId: targets[0].id, questionId } : null);
     setAutoSaveStatus("unsaved");
     const pending = pendingGradeRequests.current;
-    setEdits(current => editAnswers(current, targets, questionId, patch, questionsById.get(questionId)?.points ?? 100, pending));
+    setEdits(current => targets.reduce((next, item) => {
+      const id = storedAnswerId(item, questionId);
+      const max = getDisplayQuestion(questionId, item.studentId)?.points ?? 100;
+      return editAnswers(next, [item], id, patch, max, pending);
+    }, current));
   };
   const autoSaveRef = useRef<() => void>(() => {});
   autoSaveRef.current = () => {
     if (!autoTarget || gradeWorkspace !== "review" || saveLock.current || selectedQueue.length) return;
     const target = viewMode === "student" ? submissionQuery.data : focusedAnswer;
     if (target?.id !== autoTarget.submissionId || (viewMode === "question" && activeQuestionId !== autoTarget.questionId)) return;
-    const request = prepareGradeRequest(target, edits[target.id], viewMode === "student" ? undefined : autoTarget.questionId);
+    const request = prepareGradeRequest(target, edits[target.id], viewMode === "student" ? undefined : storedAnswerId(target, autoTarget.questionId));
     if (request) void persist([request])?.catch(() => {});
   };
   useEffect(() => {
@@ -659,7 +676,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
 
       allSubmissions.forEach((submission) => {
         if (submission.status === "in_progress") return;
-        const answer = submission.answers[question.id] as SqlAnswer | undefined;
+        const answer = submission.answers[storedAnswerId(submission, question.id)] as SqlAnswer | undefined;
         if (!hasAnswerText(answer)) return;
         answeredCount++;
         const score = answer?.feedback?.score;
@@ -678,12 +695,12 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
     });
 
     return stats;
-  }, [questionsQuery.data, statisticsSubmissions]);
+  }, [questionsQuery.data, statisticsSubmissions, storedAnswerId]);
 
   const publishMutation = useMutation({
-    mutationFn: () => publishHomeworkGrades(setId),
+    mutationFn: () => publishHomeworkGrades(setId, ...scopeArgs),
     onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ["submissions", setId, "summaries"] });
+      queryClient.invalidateQueries({ queryKey: ["submissions", setId, "summaries", ...scopeArgs] });
       queryClient.invalidateQueries({ queryKey: ["analytics", setId] });
       const count = result.finalizedCount ?? 0;
       setStatusMessage(direction === "rtl"
@@ -698,7 +715,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
   const canPreviewGrades = summaries.some(summary => summary.status === "submitted" || summary.status === "graded");
   const aiGradingMutation = useMutation({
     mutationFn: async (additionalInstructions?: string) => {
-      const current = await listSubmissionSummaries(setId);
+      const current = await listSubmissionSummaries(setId, ...scopeArgs);
       const submitted = current.filter(summary => summary.status === "submitted" && !summary.hasGradingDraft);
       let saved = 0;
       let answers = 0;
@@ -706,7 +723,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
 
       try {
         for (const submission of submitted) {
-          const response = await fetch("/api/grading/ai-evaluate", {
+          const response = await fetch("/api/grading/ai-evaluate" + (scopeQuery ? "?" + scopeQuery : ""), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -732,7 +749,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
       return { saved, answers };
     },
     onSuccess: ({ saved, answers }) => {
-      setStatusMessage(`נשמרו ציונים עבור ${saved} הגשות ו־${answers} תשובות.`);
+      setStatusMessage(`נשמרו טיוטות פרטיות עבור ${saved} הגשות ו־${answers} תשובות.`);
     },
     onError: (error: Error) => setStatusMessage(error.message),
     onSettled: async () => {
@@ -750,7 +767,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
       previewController.current = controller;
       setIsTestingAI(true);
       setTestAIResults(null);
-      const response = await fetch("/api/grading/test-ai", {
+      const response = await fetch("/api/grading/test-ai" + (scopeQuery ? "?" + scopeQuery : ""), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
@@ -786,15 +803,18 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
         return;
       }
 
-      const validSubmissions = await listSubmissions(setId);
+      const validSubmissions = await listSubmissions(setId, false, ...scopeArgs);
+      const answerKeys = answerKeysByStudent(validSubmissions);
+      const assigned = questions.some(question => question.templateId) && validSubmissions.length
+        ? await getHomeworkQuestionsForStudents(setId, Object.keys(answerKeys), answerKeys) : {};
       const datePart = new Date().toISOString().split("T")[0];
 
       await exportHomeworkGradesToExcel({
         homeworkTitle: homeworkQuery.data?.title ?? setId,
         questions,
-        submissions: validSubmissions,
+        submissions: validSubmissions.map(item => catalogAnswers(item, questions, assigned[item.studentId] ?? [])),
         summaries, // Include summaries with student names and ID numbers
-        fileName: `תרגיל-3-הגשות-${datePart}.xlsx`,
+        fileName: `${(homeworkQuery.data?.title || setId).replace(/[<>:"/\\|?*\x00-\x1F]/g, "-")}-${datePart}.xlsx`,
       });
 
       setStatusMessage("קובץ הציונים נוצר בהצלחה");
@@ -804,7 +824,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
     } finally {
       setIsExporting(false);
     }
-  }, [homeworkQuery.data?.title, isExporting, questionsQuery.data, setId, summariesQuery.data]);
+  }, [homeworkQuery.data?.title, isExporting, questionsQuery.data, setId, summariesQuery.data, scopeArgs]);
 
   const toggleStudentSelection = (id: string) => {
     if (!editableQueue.some(item => item.id === id)) return;
@@ -823,7 +843,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
     if (!item || !activeQuestionId || saveLock.current) return;
     setSavingSubmissionId(id);
     try {
-      const request = prepareGradeRequest(item, edits[id], activeQuestionId, true);
+      const request = prepareGradeRequest(item, edits[id], storedAnswerId(item, activeQuestionId), true);
       if (request) await persist([request]);
       setCompletedSubmissions(current => {
         const next = new Map(current);
@@ -838,15 +858,16 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
   const renderCommentBank = (questionId: string, submissionId?: string) => {
     const item = submissionId ? editableQueue.find(s => s.id === submissionId) : submissionQuery.data;
     if (!item || item.status === "in_progress") return null;
+    const answerId = storedAnswerId(item, questionId);
     const key = `${questionId}-${item.id}`;
     const saveToBank = async () => {
       if (saveLock.current) return;
-      const draft = edits[item.id]?.[questionId];
-      const feedback = item.answers[questionId]?.feedback;
+      const draft = edits[item.id]?.[answerId];
+      const feedback = item.answers[answerId]?.feedback;
       const comment = editableReviewNote(feedback, draft, questionsById.get(questionId)?.points);
       if (!comment.trim()) { setStatusMessage(direction === "rtl" ? "אין הערה לשמירה" : "Enter a comment to save."); return; }
       try {
-        const request = prepareGradeRequest(item, edits[item.id], questionId);
+        const request = prepareGradeRequest(item, edits[item.id], answerId);
         if (request) await persist([request]);
         saveCommentMutation.mutate({ questionId, comment, score: draft?.score ?? feedback?.score ?? 0, maxScore: questionsById.get(questionId)?.points ?? 10 });
       } catch { /* Grade save errors are displayed by the mutation. */ }
@@ -902,6 +923,12 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
       <button type="button" className={shell.retry} onClick={() => { void homeworkQuery.refetch(); void questionsQuery.refetch(); void summariesQuery.refetch(); }}>{direction === "rtl" ? "ניסיון נוסף" : "Try again"}</button>
     </section></div>;
   }
+  if (missingLinkedSubmission) {
+    return <div className={shell.workspace} dir={direction}><section className={shell.state} role="alert">
+      <h2>{direction === "rtl" ? "ההגשה אינה ברשימה שנבחרה" : "This submission is outside the selected list"}</h2>
+      <Link href={returnTo ?? "/admin"}>{direction === "rtl" ? "חזרה לרשימה" : "Back to list"}</Link>
+    </section></div>;
+  }
   if (!homeworkQuery.data || missingSet) {
     return (
       <div className={shell.workspace} dir={direction}>
@@ -918,6 +945,8 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
   return (
     <div className={shell.workspace} dir={direction}>
       <GradeWorkspaceHeader
+        returnTo={returnTo}
+        period={period}
         homework={homeworkQuery.data}
         hasUnsavedEdits={hasUnsavedEdits}
         activeMode={gradeWorkspace === "insights" ? "insights" : viewMode}
@@ -933,7 +962,7 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
         gradingBusy={aiGradingMutation.isPending} progress={aiGradingProgress}
         exporting={isExporting} publishing={publishMutation.isPending}
         onExport={handleExportGrades} onPreview={() => setShowTestAIDialog(true)}
-        onGrade={() => setShowAIGradingDialog(true)} onPublish={() => publishMutation.mutate()}
+        onGrade={() => void navigate(() => setShowAIGradingDialog(true))} onPublish={() => publishMutation.mutate()}
         onShortcuts={() => setShowKeyboardShortcuts(true)}
       />
       <div className={shell.body}>
@@ -968,10 +997,10 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
         <section className={detailUi.panel} aria-label={direction === "rtl" ? "בדיקת התשובות" : "Answer review"}>
           {viewMode === "student" ? (
             activeSubmissionId && submission ? <StudentDetail key={submission.id} submission={submission} summary={activeSubmissionSummary}
-              order={homeworkQuery.data.questionOrder?.length ? homeworkQuery.data.questionOrder : (questionsQuery.data ?? []).map(q => q.id)}
+              order={(questionsQuery.data ?? []).map(q => reviewAnswerId(submission, q, getDisplayQuestion(q.id, submission.studentId)) ?? getDisplayQuestion(q.id, submission.studentId)?.id ?? q.id)}
               total={totalPoints} algebra={homeworkQuery.data.homeworkType === "relational_algebra"} getQuestion={getDisplayQuestion}
-              draft={edits[submission.id] ?? {}} bank={renderCommentBank} saving={gradeMutation.isPending} saveStatus={saveStateFor(submission.id)} onSave={saveVisible}
-              onFinalize={finalizeGrade} onNavigate={change => void navigate(change)}
+              draft={edits[submission.id] ?? {}} bank={renderCommentBank} saving={gradeMutation.isPending || loadingPreview} saveStatus={saveStateFor(submission.id)} onSave={saveVisible}
+              initialQuestion={initialSubmission === submission.id ? initialQuestion : undefined} onFinalize={() => void previewRelease()} onNavigate={change => void navigate(change)}
               remaining={remainingGradeAnswers(submission, prepareGradeRequest(submission, edits[submission.id])?.updates.feedback)}
               onReviewAnswer={id => {
                 const request = prepareGradeRequest(submission, edits[submission.id], id, true);
@@ -980,24 +1009,39 @@ export function GradeHomeworkClient({ setId }: GradeHomeworkClientProps) {
               onChange={(id, patch) => updateAnswers([submission], id, patch)}/>
               : <p className={detailUi.empty}>{submissionQuery.isLoading ? t("builder.grade.loading") : t("builder.grade.empty.noSubmissions")}</p>
           ) : activeQuestionId && questionsById.has(activeQuestionId) ? (
-            allSubmissionsQuery.isLoading ? <p className={detailUi.empty}>{t("builder.grade.loading")}</p> :
-            <QuestionDetail key={activeQuestionId} question={questionsById.get(activeQuestionId)!}
+            allSubmissionsQuery.isLoading || questionViewStudentQuestionsQuery.isLoading ? <p className={detailUi.empty}>{t("builder.grade.loading")}</p> :
+            allSubmissionsQuery.isError || questionViewStudentQuestionsQuery.isError ? <button type="button" className={shell.retry} onClick={() => { void allSubmissionsQuery.refetch(); void questionViewStudentQuestionsQuery.refetch(); }}>{direction === "rtl" ? "טעינת התשובות מחדש" : "Reload answers"}</button> :
+            <QuestionDetail answerId={item => storedAnswerId(item, activeQuestionId)} key={activeQuestionId} question={questionsById.get(activeQuestionId)!}
+              openSubmission={id => void navigate(() => { setFilterStatus("all"); setSearchQuery(""); setActiveSubmissionId(id); setViewMode("student"); })}
               submissions={editableQueue} focusedId={focusedAnswer?.id} onFocusStudent={id => void navigate(() => setQuestionAnswerId(id))}
               summaries={new Map(summaries.map(item => [item.id, item]))} selected={new Set(selectedQueue.map(item => item.id))} toggle={toggleStudentSelection}
               toggleAll={toggleAllStudents} onBulkScore={score => updateAnswers(selectedQueue, activeQuestionId, { score }, true)}
               onBulkNotes={instructorNotes => updateAnswers(selectedQueue, activeQuestionId, { instructorNotes }, true)}
               onPreset={pct => updateAnswers(selectedQueue, activeQuestionId, { score: Math.round((questionsById.get(activeQuestionId)?.points ?? 0) * pct / 100) }, true)}
               bulkCount={bulkRequests.length} onDone={handleMarkAsDone} savingId={savingSubmissionId} algebra={homeworkQuery.data.homeworkType === "relational_algebra"}
-              getQuestion={getDisplayQuestion} draft={Object.fromEntries(editableQueue.flatMap(item => edits[item.id]?.[activeQuestionId] ? [[item.id, edits[item.id][activeQuestionId]]] : []))}
-              bank={renderCommentBank} saving={gradeMutation.isPending} saveStatus={saveStateFor(focusedAnswer?.id, activeQuestionId)} onSave={saveVisible}
+              getQuestion={getDisplayQuestion} draft={Object.fromEntries(editableQueue.flatMap(item => {
+                const edit = edits[item.id]?.[storedAnswerId(item, activeQuestionId)];
+                return edit ? [[item.id, edit]] : [];
+              }))}
+              bank={renderCommentBank} saving={gradeMutation.isPending} saveStatus={saveStateFor(focusedAnswer?.id, focusedAnswer ? storedAnswerId(focusedAnswer, activeQuestionId) : undefined)} onSave={saveVisible}
               onChange={(id, patch) => { const item = editableQueue.find(s => s.id === id); if (item) updateAnswers([item], activeQuestionId, patch); }}/>
           ) : <p className={detailUi.empty}>{t("builder.grade.question.select")}</p>}
         </section>
 
       </div>)}
       {gradeWorkspace === "insights" && (
-        <GradingInsights setId={setId} questions={questionsQuery.data ?? []} summaries={summaries} />
+        <GradingInsights answerId={storedAnswerId} setId={setId} scope={scope} questions={questionsQuery.data ?? []} summaries={summaries} />
       )}
+      {releasePreview && <GradingDialog title={direction === "rtl" ? "כך ייראה המשוב לסטודנט" : "Student feedback preview"} onClose={() => { if (!saveLock.current) setReleasePreview(null); }}>
+        <div className={dialogUi.dialogBody}><p>{direction === "rtl" ? "המשוב יפורסם עבור " : "Releasing feedback to "}<bdi>{releasePreview.recipient}</bdi></p>
+        <ReleasedFeedbackCard report={releasePreview.report} />
+        {gradeMutation.isError && <p role="alert">{direction === "rtl" ? "הפרסום נכשל. אפשר לנסות שוב." : "Release failed. You can retry."}</p>}
+        </div>
+        <footer className={dialogUi.dialogFoot}>
+          <button className={detailUi.secondary} disabled={gradeMutation.isPending} onClick={() => setReleasePreview(null)}>{direction === "rtl" ? "חזרה לבדיקה" : "Back to review"}</button>
+          <button className={detailUi.primary} disabled={gradeMutation.isPending} onClick={() => void persist([releasePreview.request])?.catch(() => {})}>{direction === "rtl" ? "פרסום המשוב לסטודנט" : "Release feedback to student"}</button>
+        </footer>
+      </GradingDialog>}
       {showKeyboardShortcuts && <GradingShortcuts onClose={() => setShowKeyboardShortcuts(false)} />}
       {showAIGradingDialog && (
         <MichaelApplyDialog count={aiEligibleCount} instructions={aiGradingInstructions} onInstructions={setAIGradingInstructions}

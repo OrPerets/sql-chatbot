@@ -1,5 +1,5 @@
 import type { Feedback, HomeworkType, SqlAnswer, Submission } from "../app/homework/types";
-import { getAnswerText, hasAnswerText } from "../app/homework/utils/answers";
+import { getAnswerText, hasAnswerText, hasStaleSavedOutput } from "../app/homework/utils/answers";
 import type { AssignedQuestion } from "./student-questions";
 import type { AIGradingInput, AIGradingResult } from "./ai-grading";
 import { isMichaelNote, michaelGradingComment } from "./grading-feedback";
@@ -24,7 +24,7 @@ export function buildGradingInput(
     maxPoints: question.points ?? 10,
     rubricCriteria: question.gradingRubric ?? [],
     studentSql: getAnswerText(answer),
-    studentResults: answer.resultPreview,
+    studentResults: hasStaleSavedOutput(answer) ? undefined : answer.resultPreview,
   }, question);
   if (additionalInstructions?.trim()) {
     input.questionInstructions += "\n\nהנחיות המרצה להערכה\n" + additionalInstructions.trim();

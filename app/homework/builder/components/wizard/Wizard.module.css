@@ -55,7 +55,7 @@
   content: '';
   width: 7px;
   height: 7px;
-  background: linear-gradient(45deg, #667eea, #764ba2);
+  background: var(--michael-gradient);
   border-radius: 50%;
   flex-shrink: 0;
 }
@@ -101,8 +101,8 @@
 .field textarea:focus,
 .field select:focus {
   outline: none;
-  border-color: #667eea;
-  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+  border-color: var(--michael-blue);
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.1);
 }
 
 .field textarea {
@@ -131,8 +131,8 @@
 
 .field select:focus {
   outline: none;
-  border-color: #667eea;
-  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+  border-color: var(--michael-blue);
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.1);
 }
 
 .select {
@@ -151,8 +151,8 @@
 
 .select:focus {
   outline: none;
-  border-color: #667eea;
-  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+  border-color: var(--michael-blue);
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.1);
 }
 
 .emptyState {
@@ -210,19 +210,20 @@
 }
 
 .primaryButton {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: var(--michael-action-gradient);
   color: #ffffff;
-  box-shadow: 0 6px 18px rgba(102, 126, 234, 0.18);
+  box-shadow: 0 6px 18px rgba(29, 78, 216, 0.18);
 }
 
 .primaryButton:hover:not(.disabled) {
+  background: var(--michael-gradient-hover);
   transform: translateY(-1px);
-  box-shadow: 0 10px 22px rgba(102, 126, 234, 0.22);
+  box-shadow: 0 10px 22px rgba(29, 78, 216, 0.22);
 }
 
 .secondaryButton {
   background: #ffffff;
-  color: #667eea;
+  color: var(--michael-blue);
   border: 1px solid #cad7ec;
   box-shadow: none;
 }
@@ -287,7 +288,7 @@
 }
 
 .stepperConnector[data-filled] {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: var(--michael-action-gradient);
 }
 
 .stepperTrigger {
@@ -326,9 +327,9 @@
 }
 
 .stepperCircle[data-state="active"] {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: var(--michael-action-gradient);
   color: #ffffff;
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.28);
+  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.28);
 }
 
 .stepperCircle[data-state="completed"] {
@@ -368,12 +369,12 @@
 }
 
 .autoSaveIndicator[data-state="saving"] {
-  color: #667eea;
-  background: rgba(102, 126, 234, 0.08);
+  color: var(--michael-blue);
+  background: rgba(29, 78, 216, 0.08);
 }
 
 .autoSaveIndicator[data-state="saved"] {
-  color: #10b981;
+  color: var(--hw-success-700);
   background: rgba(16, 185, 129, 0.08);
 }
 
@@ -390,7 +391,7 @@
   border-radius: 999px;
   font-size: 0.75rem;
   background: rgba(46, 131, 230, 0.08);
-  color: #2e83e6;
+  color: var(--michael-blue);
 }
 
 .list {
@@ -414,8 +415,8 @@
 }
 
 .card:hover {
-  border-color: #667eea;
-  box-shadow: 0 6px 18px rgba(102, 126, 234, 0.08);
+  border-color: var(--michael-blue);
+  box-shadow: 0 6px 18px rgba(29, 78, 216, 0.08);
   transform: translateY(-1px);
 }
 
@@ -424,12 +425,12 @@
   top: 16px;
   right: 16px;
   transform: scale(1.2);
-  accent-color: #667eea;
+  accent-color: var(--michael-blue);
 }
 
 .card:has(input[type="radio"]:checked) {
-  border-color: #667eea;
-  box-shadow: 0 8px 32px rgba(102, 126, 234, 0.2);
+  border-color: var(--michael-blue);
+  box-shadow: 0 8px 32px rgba(29, 78, 216, 0.2);
   background: linear-gradient(145deg, #ffffff 0%, #f8faff 100%);
 }
 
@@ -1044,4 +1045,11 @@
   .parameterCard .compactFieldRow {
     grid-template-columns: 1fr;
   }
+}
+
+@media (max-width: 700px) {
+  .stepperTrigger[data-state="active"] .stepperLabel { display: inline; font-size: .8rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stepperTrigger, .stepperConnector, .stepperCircle, .autoSaveIndicator { animation: none; transition: none; }
 }

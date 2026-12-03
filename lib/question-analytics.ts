@@ -1,5 +1,6 @@
 import { ObjectId } from 'mongodb';
 import { COLLECTIONS, connectToDatabase } from './database';
+import { buildHomeworkSetIdQuery } from "./homework-set-ids";
 import { QuestionAnalyticsModel } from './models';
 
 export interface QuestionAnalyticsPayload {
@@ -11,6 +12,8 @@ export interface QuestionAnalyticsPayload {
 }
 
 export interface QuestionAnalyticsStatsQuery {
+  submissionIds?: string[];
+  templateId?: string;
   setId?: string;
   questionId?: string;
   studentId?: string;
@@ -57,12 +60,16 @@ export async function getQuestionAnalyticsStats(
   const collection = db.collection<QuestionAnalyticsModel>(COLLECTIONS.QUESTION_ANALYTICS);
 
   const match: Record<string, unknown> = {};
+  const versionScope = query.setId && query.questionId && query.templateId
+    ? await buildHomeworkSetIdQuery(db, query.setId) : undefined;
 
-  if (query.setId) {
-    match.homeworkSetId = query.setId;
-  }
+  if (query.submissionIds) match.submissionId = { $in: query.submissionIds };
+  else if (query.setId) match.homeworkSetId = versionScope?.homeworkSetId ?? query.setId;
   if (query.questionId) {
-    match.questionId = query.questionId;
+    if (versionScope) {
+      const ids = await db.collection(COLLECTIONS.INSTANTIATED_QUESTIONS).distinct("id", { ...versionScope, templateId: query.templateId });
+      match.questionId = { $in: [query.questionId, query.templateId, ...ids] };
+    } else match.questionId = query.questionId;
   }
   if (query.studentId) {
     match.studentId = query.studentId;
@@ -88,7 +95,7 @@ export async function getQuestionAnalyticsStats(
     },
     {
       $group: {
-        _id: "$questionId",
+        _id: versionScope ? { $literal: query.questionId } : "$questionId",
         totalRecords: { $sum: 1 },
         totalShowAnswerClicks: { $sum: "$showAnswerClicks" },
         averageShowAnswerClicks: { $avg: "$showAnswerClicks" },

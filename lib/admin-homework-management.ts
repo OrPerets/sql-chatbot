@@ -2,10 +2,10 @@ import { ObjectId } from 'mongodb';
 
 import type { HomeworkSet, Question, Submission } from '@/app/homework/types';
 import {
-  buildAcademicPeriodUserQuery,
   type AcademicPeriod,
 } from '@/lib/academic-period';
-import { DEFAULT_ADMIN_EMAILS } from '@/lib/admin-emails';
+import { getLecturerStudents, isLaterAttempt, studentAliases } from '@/lib/lecturer-attempts';
+import { buildHomeworkSetIdQuery } from '@/lib/homework-set-ids';
 import { COLLECTIONS, executeWithRetry } from '@/lib/database';
 import { getHomeworkAvailabilityInfo } from '@/lib/deadline-utils';
 import {
@@ -13,9 +13,9 @@ import {
   toStrictPersonalAccessWindow,
   type HomeworkAccessOverride,
 } from '@/lib/homework-access-overrides';
-import { getHomeworkSetById, listHomeworkSets } from '@/lib/homework';
+import { getHomeworkSetById, normalizeHomeworkSetRecord } from '@/lib/homework';
 import { getQuestionsByHomeworkSet } from '@/lib/questions';
-import type { SubmissionModel } from '@/lib/models';
+import type { HomeworkSetModel, SubmissionModel } from '@/lib/models';
 import type { UserModel } from '@/lib/users';
 
 export interface AdminHomeworkUserRow {
@@ -46,6 +46,7 @@ export interface AdminHomeworkUserRow {
     submittedAt?: string;
     gradedAt?: string;
     attemptNumber?: number;
+    hasGradingDraft?: boolean;
     answeredCount: number;
     totalQuestions: number;
     progress: number;
@@ -89,14 +90,6 @@ function getUserRecordId(user: UserModel): string | undefined {
   return user._id?.toString?.() || user.id;
 }
 
-function isCurrentStudentUser(user: UserModel): boolean {
-  const email = normalizeEmail(user.email);
-  const role = String(user.role || '').trim().toLowerCase();
-  if (!email) return false;
-  if (DEFAULT_ADMIN_EMAILS.map((adminEmail) => adminEmail.toLowerCase()).includes(email)) return false;
-  return !['admin', 'instructor', 'teacher', 'builder'].includes(role);
-}
-
 function normalizeSubmissionRecord(submission: SubmissionModel | null | undefined): Submission | null {
   if (!submission) return null;
   return {
@@ -125,13 +118,6 @@ function countAnswered(submission: Submission | null): number {
   }).length;
 }
 
-function buildSubmissionQuery(homeworkSetId: string, studentIds: string[], userEmails: string[]) {
-  return {
-    homeworkSetId,
-    studentId: { $in: Array.from(new Set([...studentIds, ...userEmails].filter(Boolean))) },
-  };
-}
-
 function buildStudentIdentifierQuery(studentId: string) {
   const normalized = normalizeEmail(studentId);
   return {
@@ -148,23 +134,19 @@ function getStudentSubmissionIdentifiers(studentId: string, user: UserModel | nu
     studentId,
     normalizeEmail(studentId),
     user ? normalizeEmail(user.email) : '',
-    user ? getUserRecordId(user) || '' : '',
+    ...(user ? studentAliases(user) : []),
   ].filter(Boolean)));
 }
 
 async function loadCurrentUsersAndSubmissions(homeworkSetId: string, academicPeriod?: AcademicPeriod | null) {
   return executeWithRetry(async (db) => {
-    const users = await db
-      .collection<UserModel>(COLLECTIONS.USERS)
-      .find(buildAcademicPeriodUserQuery(academicPeriod) as any)
-      .sort({ lastName: 1, firstName: 1, name: 1, email: 1 })
-      .toArray();
-    const currentUsers = users.filter(isCurrentStudentUser);
-    const userIds = currentUsers.map(getUserRecordId).filter((id): id is string => Boolean(id));
-    const emails = currentUsers.map((user) => normalizeEmail(user.email)).filter(Boolean);
-    const submissions = await db
-      .collection<SubmissionModel>(COLLECTIONS.SUBMISSIONS)
-      .find(buildSubmissionQuery(homeworkSetId, userIds, emails))
+    const [currentUsers, setFilter] = await Promise.all([
+      getLecturerStudents(db, academicPeriod),
+      buildHomeworkSetIdQuery(db, homeworkSetId),
+    ]);
+    const submissions = await db.collection<SubmissionModel>(COLLECTIONS.SUBMISSIONS)
+      .find({ ...setFilter, studentId: { $in: currentUsers.flatMap(studentAliases) } })
+      .project<SubmissionModel>({ studentTableData: 0, 'gradingDraft.feedback': 0 })
       .toArray();
 
     return { currentUsers, submissions };
@@ -175,8 +157,10 @@ export async function getAdminHomeworkManagementPayload(
   setId?: string | null,
   academicPeriod?: AcademicPeriod | null,
 ): Promise<AdminHomeworkManagementPayload> {
-  const homeworkSetsResult = await listHomeworkSets({ pageSize: 1000 });
-  const homeworkSets = homeworkSetsResult.items;
+  const homeworkSets = await executeWithRetry(async db => {
+    const records = await db.collection<HomeworkSetModel>(COLLECTIONS.HOMEWORK_SETS).find({}).sort({ createdAt: -1 }).toArray();
+    return records.map(normalizeHomeworkSetRecord);
+  });
   const selectedSet = setId
     ? await getHomeworkSetById(setId)
     : homeworkSets[0] ?? null;
@@ -204,19 +188,20 @@ export async function getAdminHomeworkManagementPayload(
     getQuestionsByHomeworkSet(selectedSet.id),
   ]);
 
-  const submissionByStudentId = new Map<string, Submission>();
-  submissions.forEach((record) => {
-    const normalized = normalizeSubmissionRecord(record);
-    if (!normalized) return;
-    submissionByStudentId.set(normalized.studentId, normalized);
-  });
+  const userByAlias = new Map(currentUsers.flatMap(user => studentAliases(user).map(alias => [alias, user] as const)));
+  const latest = new Map<UserModel, SubmissionModel>();
+  for (const record of submissions) {
+    const user = userByAlias.get(record.studentId);
+    if (user && isLaterAttempt(record, latest.get(user))) latest.set(user, record);
+  }
 
   const totalQuestions = Math.max(questions.length || selectedSet.questionOrder?.length || 0, 0);
 
   const rows = currentUsers.map<AdminHomeworkUserRow>((user) => {
     const email = normalizeEmail(user.email);
     const userId = getUserRecordId(user);
-    const submission = submissionByStudentId.get(email) || (userId ? submissionByStudentId.get(userId) : undefined) || null;
+    const record = latest.get(user);
+    const submission = normalizeSubmissionRecord(record);
     const override = overridesByEmail.get(email);
     const availability = getHomeworkAvailabilityInfo(
       selectedSet,
@@ -254,6 +239,7 @@ export async function getAdminHomeworkManagementPayload(
         submittedAt: submission?.submittedAt,
         gradedAt: submission?.gradedAt,
         attemptNumber: submission?.attemptNumber,
+        hasGradingDraft: record?.gradingDraft?.attemptNumber === (record?.attemptNumber ?? 1),
         answeredCount,
         totalQuestions,
         progress: totalQuestions > 0 ? Math.min(1, Number((answeredCount / totalQuestions).toFixed(2))) : 0,
@@ -304,9 +290,9 @@ export async function getAdminHomeworkSubmissionPayload(
     const record = await db.collection<UserModel>(COLLECTIONS.USERS).findOne(buildStudentIdentifierQuery(studentId));
     const identifiers = getStudentSubmissionIdentifiers(studentId, record);
     const submissionRecord = await db.collection<SubmissionModel>(COLLECTIONS.SUBMISSIONS).findOne({
-      homeworkSetId,
+      ...await buildHomeworkSetIdQuery(db, homeworkSetId),
       studentId: { $in: identifiers },
-    });
+    }, { sort: { attemptNumber: -1, updatedAt: -1, _id: -1 } });
 
     return {
       user: record
@@ -342,9 +328,9 @@ export async function reopenHomeworkSubmission(
     const user = await db.collection<UserModel>(COLLECTIONS.USERS).findOne(buildStudentIdentifierQuery(studentId));
     const identifiers = getStudentSubmissionIdentifiers(studentId, user);
     const submission = await db.collection<SubmissionModel>(COLLECTIONS.SUBMISSIONS).findOne({
-      homeworkSetId,
+      ...await buildHomeworkSetIdQuery(db, homeworkSetId),
       studentId: { $in: identifiers },
-    });
+    }, { sort: { attemptNumber: -1, updatedAt: -1, _id: -1 } });
 
     if (!submission) {
       throw new Error('Submission not found');
@@ -381,7 +367,7 @@ export async function reopenHomeworkSubmission(
             answers, overallScore: 0, updatedAt: now,
           },
           $unset: {
-            submittedAt: '', gradedAt: '', gradingDraft: '',
+            submittedAt: '', gradedAt: '', gradingDraft: '', releasedAt: '', releasedFeedback: '', lastReleaseId: '',
           },
         },
         { returnDocument: 'after' },

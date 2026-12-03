@@ -6,7 +6,7 @@ import { evaluateAnswer } from "@/lib/ai-grading";
 import { adjustedScore, calculateHomeworkOneAdjustment } from "@/lib/homework-one-adjustment";
 import { getHomeworkSetById } from "@/lib/homework";
 import { getRenderedQuestionsForStudent } from "@/lib/student-questions";
-import { getSubmissionById, getSubmissionSummaries, saveMichaelGradeIfSubmitted } from "@/lib/submissions";
+import { getSubmissionById, getSubmissionSummaries, saveMichaelDraftIfSubmitted } from "@/lib/submissions";
 import type { HomeworkSet, Question, Submission, SubmissionSummary } from "@/app/homework/types";
 
 jest.mock("@/lib/grading-access", () => ({ gradingAccessError: () => Promise.resolve(null) }));
@@ -14,7 +14,7 @@ jest.mock("@/lib/ai-grading", () => ({ evaluateAnswer: jest.fn() }));
 jest.mock("@/lib/homework", () => ({ getHomeworkSetById: jest.fn() }));
 jest.mock("@/lib/student-questions", () => ({ getRenderedQuestionsForStudent: jest.fn() }));
 jest.mock("@/lib/submissions", () => ({
-  getSubmissionById: jest.fn(), getSubmissionSummaries: jest.fn(), saveMichaelGradeIfSubmitted: jest.fn(),
+  getSubmissionById: jest.fn(), getSubmissionSummaries: jest.fn(), saveMichaelDraftIfSubmitted: jest.fn(),
 }));
 
 function request(body: object) {
@@ -41,7 +41,7 @@ beforeEach(() => {
     breakdown: { queryCorrectness: 90, outputCorrectness: 90 },
     rubricBreakdown: [{ criterionId: "c", earned: 8 }],
   }));
-  jest.mocked(saveMichaelGradeIfSubmitted).mockResolvedValue(true);
+  jest.mocked(saveMichaelDraftIfSubmitted).mockResolvedValue(true);
 });
 
 const complete = {
@@ -54,7 +54,7 @@ it("previews full credit without a generated comment or database writes", async 
   jest.mocked(evaluateAnswer).mockResolvedValue(complete);
   const data = await (await preview(request({ questionId: "q" }))).json();
   expect(data.results[0].result).toMatchObject({ score: 10, comment: "" });
-  expect(saveMichaelGradeIfSubmitted).not.toHaveBeenCalled();
+  expect(saveMichaelDraftIfSubmitted).not.toHaveBeenCalled();
 });
 
 it("saves full credit without copying Michael's old feedback and preserves authored notes", async () => {
@@ -69,7 +69,7 @@ it("saves full credit without copying Michael's old feedback and preserves autho
     jest.mocked(evaluateAnswer).mockResolvedValue(complete);
     const response = await applyGrade(request({ submissionIds: ["s1"] }));
     expect(response.status).toBe(200);
-    expect(saveMichaelGradeIfSubmitted).toHaveBeenLastCalledWith(doc, expect.objectContaining({
+    expect(saveMichaelDraftIfSubmitted).toHaveBeenLastCalledWith(doc, expect.objectContaining({
       q: expect.objectContaining({ feedback: expect.objectContaining({
         score: 10, instructorNotes: authored ? "Earlier note" : "",
         instructorNotesSource: authored ? "instructor" : "michael",
@@ -84,7 +84,7 @@ it("refuses a blank deduction explanation before saving an evaluation", async ()
   const logging = jest.spyOn(console, "error").mockImplementation(() => {});
   try {
     expect((await applyGrade(request({ submissionIds: ["s1"] }))).status).toBe(500);
-    expect(saveMichaelGradeIfSubmitted).not.toHaveBeenCalled();
+    expect(saveMichaelDraftIfSubmitted).not.toHaveBeenCalled();
   } finally {
     logging.mockRestore();
   }
@@ -98,7 +98,7 @@ it("requires a single ID and excludes drafts and already graded submissions", as
     expect((await applyGrade(request({ submissionIds: ["s1"] }))).status).toBe(409);
   }
   expect(evaluateAnswer).not.toHaveBeenCalled();
-  expect(saveMichaelGradeIfSubmitted).not.toHaveBeenCalled();
+  expect(saveMichaelDraftIfSubmitted).not.toHaveBeenCalled();
 });
 
 it("saves all attempted answers once and counts blank answers as zero", async () => {
@@ -106,11 +106,11 @@ it("saves all attempted answers once and counts blank answers as zero", async ()
   expect(getRenderedQuestionsForStudent).toHaveBeenCalledWith("hw", "s1", { createMissingInstances: false, answerQuestionIds: ["q", "blank"] });
   expect(evaluateAnswer).toHaveBeenCalledWith(expect.objectContaining({ questionInstructions: expect.stringContaining("age < 29") }));
   expect(evaluateAnswer).toHaveBeenCalledWith(expect.objectContaining({ questionInstructions: expect.stringContaining("Extra") }));
-  expect(saveMichaelGradeIfSubmitted).toHaveBeenCalledWith(submission(), expect.objectContaining({
+  expect(saveMichaelDraftIfSubmitted).toHaveBeenCalledWith(submission(), expect.objectContaining({
     q: expect.objectContaining({ feedback: expect.objectContaining({ score: 8, instructorNotesSource: "michael", instructorNotes: "משוב", michaelEvaluation: expect.objectContaining({ confidence: 90, comment: "משוב" }) }) }),
     blank: expect.objectContaining({ feedback: expect.objectContaining({ score: 0 }) }),
   }), 8);
-  jest.mocked(saveMichaelGradeIfSubmitted).mockResolvedValue(false);
+  jest.mocked(saveMichaelDraftIfSubmitted).mockResolvedValue(false);
   expect((await applyGrade(request({ submissionIds: ["s1"] }))).status).toBe(409);
 });
 
@@ -123,7 +123,7 @@ it("leaves the entire submission alone if one evaluation fails", async () => {
   const logging = jest.spyOn(console, "error").mockImplementation(() => {});
   try {
     expect((await applyGrade(request({ submissionIds: ["s1"] }))).status).toBe(500);
-    expect(saveMichaelGradeIfSubmitted).not.toHaveBeenCalled();
+    expect(saveMichaelDraftIfSubmitted).not.toHaveBeenCalled();
   } finally {
     logging.mockRestore();
   }
@@ -136,7 +136,7 @@ it("previews early, middle and late submitted records with their assigned questi
   const data = await (await preview(request({ questionId: "q", additionalGradingInstructions: "same instructions" }))).json();
   expect(data.results.map((r: { submissionId: string }) => r.submissionId)).toEqual(["2", "4", "7"]);
   expect(evaluateAnswer).toHaveBeenCalledWith(expect.objectContaining({ questionInstructions: expect.stringContaining("same instructions") }));
-  expect(saveMichaelGradeIfSubmitted).not.toHaveBeenCalled();
+  expect(saveMichaelDraftIfSubmitted).not.toHaveBeenCalled();
 });
 
 it("previews a saved instance by its regular question ID and uses that question's calibrated rubric", async () => {
@@ -166,7 +166,7 @@ it("only updates the unmodified submitted answer snapshot", async () => {
   const collection = jest.fn().mockReturnValue({ updateOne });
   const service = new SubmissionsService({ collection } as unknown as import("mongodb").Db);
   const original = { ...submission(), updatedAt: "2026-11-24T10:00:00Z" };
-  expect(await service.saveMichaelGradeIfSubmitted(original, {}, 0)).toBe(false);
+  expect(await service.saveMichaelDraftIfSubmitted(original, {}, 0)).toBe(false);
   expect(updateOne).toHaveBeenCalledWith(expect.objectContaining({
     studentId: original.studentId,
     homeworkSetId: original.homeworkSetId,
@@ -174,7 +174,7 @@ it("only updates the unmodified submitted answer snapshot", async () => {
     updatedAt: original.updatedAt,
     status: "submitted",
     attemptNumber: { $in: [1, null] },
-  }), { $set: expect.objectContaining({ status: "graded", overallScore: 0 }) });
+  }), { $set: { gradingDraft: { attemptNumber:1, feedback:{}, suggestions:{}, suggestedScore:0 }, updatedAt: expect.any(String) } });
 });
 
 it("previews graded work with each student's verbatim instructions after the cohort is graded", async () => {
@@ -190,7 +190,7 @@ it("previews graded work with each student's verbatim instructions after the coh
   expect(data.results).toHaveLength(1);
   expect(data.results[0]).toMatchObject({ submissionId: "graded", questionPrompt: question.prompt, questionInstructions: instructions });
   expect(getSubmissionById).not.toHaveBeenCalledWith("draft");
-  expect(saveMichaelGradeIfSubmitted).not.toHaveBeenCalled();
+  expect(saveMichaelDraftIfSubmitted).not.toHaveBeenCalled();
 });
 
 it("uses the same weighted policy in preview and apply, preserving the original evaluation", async () => {
@@ -207,12 +207,12 @@ it("uses the same weighted policy in preview and apply, preserving the original 
   jest.mocked(evaluateAnswer).mockResolvedValue(result);
   const previewData = await (await preview(request({ homeworkSetId: setId, questionId: q.id }))).json();
   expect(previewData.results[0].result).toEqual(result);
-  expect(saveMichaelGradeIfSubmitted).not.toHaveBeenCalled();
+  expect(saveMichaelDraftIfSubmitted).not.toHaveBeenCalled();
   const applied = await (await applyGrade(request({ homeworkSetId: setId, submissionIds: [doc.id] }))).json();
   expect(applied.results[0].results[0]).toEqual(previewData.results[0].result);
   expect(jest.mocked(evaluateAnswer).mock.calls[1][0]).toEqual(jest.mocked(evaluateAnswer).mock.calls[0][0]);
   expect(evaluateAnswer).toHaveBeenCalledWith(expect.objectContaining({ gradingPolicy: q.gradingPolicy, maxPoints: 8 }));
-  expect(saveMichaelGradeIfSubmitted).toHaveBeenCalledWith(doc, {
+  expect(saveMichaelDraftIfSubmitted).toHaveBeenCalledWith(doc, {
     [q.id]: { ...doc.answers[q.id], feedback: expect.objectContaining({ score: result.score, scoreAdjustment: adjustment,
       rubricBreakdown: result.rubricBreakdown, michaelEvaluation: expect.objectContaining({ score: 8.5, comment: result.comment }) }) },
   }, result.score);
@@ -222,7 +222,7 @@ it("uses the same weighted policy in preview and apply, preserving the original 
     expect((await preview(request({ homeworkSetId: setId, questionId: q.id }))).status).toBe(422);
     expect((await applyGrade(request({ homeworkSetId: setId, submissionIds: [doc.id] }))).status).toBe(500);
     expect(evaluateAnswer).toHaveBeenCalledTimes(2);
-    expect(saveMichaelGradeIfSubmitted).toHaveBeenCalledTimes(1);
+    expect(saveMichaelDraftIfSubmitted).toHaveBeenCalledTimes(1);
   } finally {
     logging.mockRestore();
   }

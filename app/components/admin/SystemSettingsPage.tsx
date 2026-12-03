@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Bot, Coins, FileUp, RefreshCw, Settings2 } from "lucide-react";
+import { Brain, Bot, ChevronLeft, Coins, FileUp, RefreshCw, Sparkles } from "lucide-react";
 
 import { useAdminShell } from "./AdminShell";
 import styles from "./SystemSettingsPage.module.css";
@@ -35,24 +35,13 @@ type UploadResult = {
 };
 
 function getCoinModules(overview: AdminOverview | null) {
-  return overview?.statuses.coinsModules ?? {
-    mainChat: overview?.statuses.coinsVisible === true,
-    homeworkHints: false,
-    sqlPractice: false,
-  };
-}
-
-function getActiveCoinModuleCount(overview: AdminOverview | null) {
-  if (typeof overview?.statuses.coinsActiveModules === "number") {
-    return overview.statuses.coinsActiveModules;
-  }
-
-  return Object.values(getCoinModules(overview)).filter(Boolean).length;
-}
-
-function formatCoinModuleSummary(overview: AdminOverview | null) {
-  const count = getActiveCoinModuleCount(overview);
-  return count > 0 ? `${count}/3 פעילים` : "כבוי";
+  return (
+    overview?.statuses.coinsModules ?? {
+      mainChat: overview?.statuses.coinsVisible === true,
+      homeworkHints: false,
+      sqlPractice: false,
+    }
+  );
 }
 
 export default function SystemSettingsPage() {
@@ -73,6 +62,7 @@ export default function SystemSettingsPage() {
   const loadOverview = async () => {
     if (!currentAdminEmail) return;
     try {
+      setError(null);
       const response = await fetch(`/api/admin/overview?${academicPeriodQuery}`, {
         headers: getAdminHeaders(),
         cache: "no-store",
@@ -121,7 +111,7 @@ export default function SystemSettingsPage() {
                 michaelEnabled: nextEnabled,
               },
             }
-          : current
+          : current,
       );
       await loadOverview();
     } catch (toggleError) {
@@ -148,7 +138,6 @@ export default function SystemSettingsPage() {
         body: JSON.stringify({
           config: {
             modules: {
-              ...modules,
               mainChat: nextEnabled,
             },
           },
@@ -173,7 +162,7 @@ export default function SystemSettingsPage() {
                 },
               },
             }
-          : current
+          : current,
       );
       await loadOverview();
     } catch (toggleError) {
@@ -222,197 +211,120 @@ export default function SystemSettingsPage() {
 
   return (
     <div className={styles.page}>
-      <div className={styles.header}>
-        <div>
-          <h1 className={styles.title}>הגדרות מערכת</h1>
-          <p className={styles.description}>
-            זמינות Michael, חיוב מטבעות והתאמות זמן במקום אחד.
-          </p>
-        </div>
-
-        <div className={styles.actionRow}>
-          <button className={styles.secondaryButton} onClick={() => void loadOverview()}>
-            <RefreshCw size={16} />
-            רענן
+      <header className={styles.header}>
+        <h1>הגדרות</h1>
+        <button
+          type="button"
+          className={styles.refresh}
+          onClick={() => void loadOverview()}
+          aria-label="רענון ההגדרות"
+        >
+          <RefreshCw size={18} />
+        </button>
+      </header>
+      {error && (
+        <p role="alert" className={styles.error}>
+          {error}
+        </p>
+      )}
+      <section className={styles.panel} aria-labelledby="scope-title">
+        <h2 id="scope-title">הגדרות לכל הקורסים</h2>
+        <div className={styles.row}>
+          <Bot aria-hidden="true" />
+          <div className={styles.label}>
+            <strong>זמינות מייקל</strong>
+            <small>גישה של סטודנטים לצ׳אט</small>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-label="זמינות מייקל לכל הקורסים"
+            aria-checked={Boolean(overview?.statuses.michaelEnabled)}
+            disabled={!overview || togglingMichael}
+            className={styles.switch}
+            onClick={toggleMichael}
+          >
+            <span className={styles.track} />
+            {!overview || togglingMichael
+              ? "מעדכן…"
+              : overview.statuses.michaelEnabled
+                ? "פעיל"
+                : "כבוי"}
           </button>
-          <Link href="/admin/model-management" className={styles.linkButton}>
-            <ArrowUpRight size={16} />
-            ניהול מודלים
+        </div>
+        <div className={styles.row}>
+          <Coins aria-hidden="true" />
+          <div className={styles.label}>
+            <strong>חיוב במטבעות</strong>
+            <small>הודעות בצ׳אט הראשי</small>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-label="חיוב הצ׳אט הראשי בכל הקורסים"
+            aria-checked={getCoinModules(overview).mainChat}
+            disabled={!overview || togglingCoins}
+            className={styles.switch}
+            onClick={toggleMainChatBilling}
+          >
+            <span className={styles.track} />
+            {!overview || togglingCoins
+              ? "מעדכן…"
+              : getCoinModules(overview).mainChat
+                ? "פעיל"
+                : "כבוי"}
+          </button>
+        </div>
+      </section>
+      <section className={styles.panel} aria-labelledby="tools-title">
+        <h2 id="tools-title">כלי מערכת</h2>
+        {[
+          { href: "/admin/coins", label: "תמחור ויתרות", icon: Coins },
+          { href: "/admin/model-management", label: "ניהול מודלים", icon: Brain },
+          { href: "/admin/test-gpt", label: "בדיקות GPT", icon: Sparkles },
+        ].map((tool) => (
+          <Link key={tool.href} href={tool.href} className={styles.row}>
+            <tool.icon size={20} />
+            <strong className={styles.label}>{tool.label}</strong>
+            {tool.href === "/admin/model-management" && (
+              <small dir="ltr">{overview?.statuses.runtimeModel}</small>
+            )}
+            <ChevronLeft size={17} />
           </Link>
-        </div>
-      </div>
-
-      {error ? <div className={styles.errorState}>{error}</div> : null}
-
-      <div className={styles.overviewGrid}>
-        <div className={`${styles.overviewCard} ${overview?.statuses.michaelEnabled ? styles.overviewCardOk : ""}`}>
-          <p className={styles.overviewLabel}>
-            <span className={styles.statusDot} />
-            Michael
-          </p>
-          <p className={styles.overviewValue}>{overview?.statuses.michaelEnabled ? "פעיל" : "כבוי"}</p>
-        </div>
-        <div className={`${styles.overviewCard} ${getActiveCoinModuleCount(overview) > 0 ? styles.overviewCardOk : ""}`}>
-          <p className={styles.overviewLabel}>
-            <span className={styles.statusDot} />
-            מטבעות
-          </p>
-          <p className={styles.overviewValue}>{formatCoinModuleSummary(overview)}</p>
-        </div>
-        <div className={styles.overviewCard}>
-          <p className={styles.overviewLabel}>Runtime</p>
-          <p className={styles.overviewValue}>{overview?.statuses.runtimeModel || "—"}</p>
-        </div>
-      </div>
-
-      <section className={styles.section}>
-        <div className={styles.sectionHeader}>
-          <div>
-            <h2 className={styles.sectionTitle}>זמינות ותפעול מיידי</h2>
-            <p className={styles.sectionCaption}>שני מתגים שמשפיעים מיד על חוויית הסטודנטים.</p>
-          </div>
-        </div>
-
-        <div className={styles.toggleGrid}>
-          <div className={styles.toggleCard}>
-            <div className={styles.toggleHeader}>
-              <div>
-                <h3 className={styles.toggleTitle}>Michael לסטודנטים</h3>
-                <p className={styles.toggleDescription}>עוזר AI במסלולי הלמידה.</p>
-              </div>
-              <span className={styles.statusPill}>
-                {overview?.statuses.michaelEnabled ? "פעיל" : "כבוי"}
-              </span>
-            </div>
-            <p className={styles.toggleMeta}>
-              כיבוי מתאים לתחזוקה, בדיקות או עצירת תקלה.
-            </p>
-            <div className={styles.toggleActions}>
-              <button
-                className={styles.primaryButton}
-                onClick={toggleMichael}
-                disabled={!overview || togglingMichael}
-              >
-                <Bot size={16} />
-                {togglingMichael
-                  ? "מעדכן..."
-                  : overview?.statuses.michaelEnabled
-                    ? "כבה Michael"
-                    : "הפעל Michael"}
-              </button>
-            </div>
-          </div>
-
-          <div className={styles.toggleCard}>
-            <div className={styles.toggleHeader}>
-              <div>
-                <h3 className={styles.toggleTitle}>חיוב צ׳אט ראשי</h3>
-                <p className={styles.toggleDescription}>האם הודעות Michael בצ׳אט הראשי צורכות מטבעות.</p>
-              </div>
-              <span className={styles.statusPill}>
-                {getCoinModules(overview).mainChat ? "פעיל" : "כבוי"}
-              </span>
-            </div>
-            <p className={styles.toggleMeta}>
-              השינוי מיידי לצ׳אט הראשי בלבד. רמזים ותרגול SQL מנוהלים במסך מטבעות.
-            </p>
-            <div className={styles.toggleActions}>
-              <button
-                className={styles.primaryButton}
-                onClick={toggleMainChatBilling}
-                disabled={!overview || togglingCoins}
-              >
-                <Coins size={16} />
-                {togglingCoins
-                  ? "מעדכן..."
-                  : getCoinModules(overview).mainChat
-                    ? "כבה חיוב צ'אט"
-                    : "הפעל חיוב צ'אט"}
-              </button>
-              <Link href="/admin/coins" className={styles.linkButton}>
-                <ArrowUpRight size={16} />
-                ניהול חיובים
-              </Link>
-            </div>
-          </div>
-        </div>
+        ))}
       </section>
-
-      <section className={styles.section} id="extra-time">
-        <div className={styles.sectionHeader}>
-          <div>
-            <h2 className={styles.sectionTitle}>התאמות זמן לבחינה</h2>
-            <p className={styles.sectionCaption}>העלאת קובץ מרוכז למסד ההתאמות.</p>
-          </div>
-          <span className={styles.statusPill}>{overview?.statuses.extraTimeUploads ?? 0} רשומות פעילות</span>
-        </div>
-
-        <div className={styles.uploadGrid}>
-          <div>
-            <ul className={styles.uploadChecklist}>
-              <li>הקובץ חייב להכיל עמודות בשם `ID` ו-`PERCENTAGE`.</li>
-              <li>אחוז ההתאמה חייב להיות בין 0 ל-100.</li>
-              <li>נתמכים קבצי `.xlsx` וגם `.csv`.</li>
-            </ul>
-          </div>
-
-          <div className={styles.uploadPanel}>
-            <p className={styles.uploadHint}>בחר קובץ והעלה אותו ישירות למסד ההתאמות.</p>
-            <input
-              className={styles.fileInput}
-              type="file"
-              accept=".xlsx,.csv"
-              onChange={(event) => setSelectedFile(event.target.files?.[0] || null)}
-            />
-            {selectedFile ? <div className={styles.uploadHint}>נבחר: {selectedFile.name}</div> : null}
-            <button className={styles.primaryButton} onClick={handleUploadExtraTime} disabled={uploading || !selectedFile}>
-              <FileUp size={16} />
-              {uploading ? "מעלה..." : "העלה קובץ התאמות"}
-            </button>
-            {uploadResult ? (
-              <div className={styles.uploadResult}>
-                <div>{uploadResult.message}</div>
-                {uploadResult.summary ? (
-                  <div>
-                    {`סה"כ ${uploadResult.summary.totalRecords} רשומות | נוספו ${uploadResult.summary.inserted} | עודכנו ${uploadResult.summary.updated} | שגיאות ${uploadResult.summary.errors}`}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        </div>
-      </section>
-
-      <section className={styles.section}>
-        <div className={styles.sectionHeader}>
-          <div>
-            <h2 className={styles.sectionTitle}>קישורים קשורים</h2>
-            <p className={styles.sectionCaption}>מסכים סמוכים לפעולות ההגדרה.</p>
-          </div>
-        </div>
-
-        <div className={styles.relatedGrid}>
-          <div className={styles.relatedCard}>
-            <h3 className={styles.toggleTitle}>מטבעות וחיובים</h3>
-            <p className={styles.relatedDescription}>תמחור, מודולי חיוב, יתרות ושימושים לפי משתמש.</p>
-            <div className={styles.relatedActions}>
-              <Link href="/admin/coins" className={styles.linkButton}>
-                <ArrowUpRight size={16} />
-                פתח מטבעות
-              </Link>
+      <section className={styles.panel} id="extra-time">
+        <h2>התאמות זמן לבחינה</h2>
+        <div className={styles.importForm}>
+          <label htmlFor="extra-time-file">
+            קובץ Excel או CSV עם העמודות <bdi>ID</bdi> ו־<bdi>PERCENTAGE</bdi> (0–100)
+          </label>
+          <input
+            id="extra-time-file"
+            type="file"
+            accept=".xlsx,.csv"
+            key={uploadResult ? "uploaded" : "choose"}
+            onChange={(event) => setSelectedFile(event.target.files?.[0] || null)}
+          />
+          <button
+            className={styles.upload}
+            disabled={uploading || !selectedFile}
+            onClick={handleUploadExtraTime}
+          >
+            <FileUp size={16} />
+            {uploading ? "מעלה…" : "העלאת התאמות"}
+          </button>
+          {uploadResult && (
+            <div role="status">
+              {uploadResult.message}
+              {uploadResult.summary && (
+                <p>
+                  נוספו {uploadResult.summary.inserted} · עודכנו {uploadResult.summary.updated} ·
+                  שגיאות {uploadResult.summary.errors}
+                </p>
+              )}
             </div>
-          </div>
-
-          <div className={styles.relatedCard}>
-            <h3 className={styles.toggleTitle}>ניהול מודלים</h3>
-            <p className={styles.relatedDescription}>בדיקת runtime, rollback, פיצ׳רים וכלי בדיקת Responses.</p>
-            <div className={styles.relatedActions}>
-              <Link href="/admin/model-management" className={styles.linkButton}>
-                <ArrowUpRight size={16} />
-                פתח ניהול מודלים
-              </Link>
-            </div>
-          </div>
+          )}
         </div>
       </section>
     </div>

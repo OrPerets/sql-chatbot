@@ -32,13 +32,6 @@ export default async function RunnerPage({ params, searchParams }: RunnerPagePro
     redirect("/homework/start");
   }
 
-  if (!access.staff) {
-    const personalWindow = toStrictPersonalAccessWindow(await getHomeworkAccessOverride(resolvedParams.setId, access.email));
-    if (!isHomeworkAccessible(homeworkSet, access.email, undefined, personalWindow)) {
-      redirect(`/homework/start/${resolvedParams.setId}`);
-    }
-  }
-
   // Check if submission is already submitted
   try {
     const submission = await getSubmissionForStudent(resolvedParams.setId, studentId);
@@ -48,7 +41,9 @@ export default async function RunnerPage({ params, searchParams }: RunnerPagePro
         <SubmittedPage 
           homeworkTitle={homeworkSet.title}
           submittedAt={submission.submittedAt}
-          studentId={studentId}
+          report={submission.releasedFeedback}
+          releasedAt={submission.releasedAt}
+          legacyScore={submission.status === "graded" && !submission.releasedAt ? submission.overallScore : undefined}
         />
       );
     }
@@ -58,5 +53,12 @@ export default async function RunnerPage({ params, searchParams }: RunnerPagePro
     console.error("Error checking submission status:", error);
   }
   
+  if (!access.staff) {
+    const personalWindow = toStrictPersonalAccessWindow(await getHomeworkAccessOverride(resolvedParams.setId, access.email));
+    if (!isHomeworkAccessible(homeworkSet, access.email, undefined, personalWindow)) {
+      redirect(`/homework/start/${resolvedParams.setId}`);
+    }
+  }
+
   return <RunnerClient setId={resolvedParams.setId} studentId={studentId} />;
 }

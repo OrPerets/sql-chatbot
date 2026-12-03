@@ -1,3 +1,4 @@
+import { checkGradingCohort } from "@/lib/grading-cohort";
 import { gradingAccessError } from "@/lib/grading-access";
 import { NextResponse } from "next/server";
 import { gradeSubmissions } from "@/lib/submissions";
@@ -29,6 +30,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "updates must contain at least one grade update" }, { status: 400 });
     }
 
+    const outsideCohort = await checkGradingCohort(request, updates.map(entry => entry.submissionId));
+    if (outsideCohort) return outsideCohort;
     const submissions = await gradeSubmissions(updates);
     return NextResponse.json(submissions);
   } catch (error) {

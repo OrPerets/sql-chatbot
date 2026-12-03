@@ -64,6 +64,12 @@ describe('ActivityTracker', () => {
 
     expect(mockInsertOne).toHaveBeenCalledTimes(4)
     expect(mockUpdateOne).toHaveBeenCalledTimes(4)
+    for (const [, update] of mockUpdateOne.mock.calls) {
+      const written = Object.values(update as Record<string, object>).flatMap(operator => Object.keys(operator))
+      for (const field of written) {
+        expect(written.filter(path => path === field || path.startsWith(field + '.'))).toEqual([field])
+      }
+    }
 
     expect(mockUpdateOne).toHaveBeenNthCalledWith(
       1,

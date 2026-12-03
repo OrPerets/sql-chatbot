@@ -91,12 +91,12 @@ it("calls apply only from explicit confirmation and disables it with zero eligib
     onClose = jest.fn();
   const props = { instructions: "", onInstructions: jest.fn(), onApply, onClose, busy: false };
   const view = render(<MichaelApplyDialog {...props} count={0} />);
-  expect(screen.getByRole("button", { name: "Grade and save" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Prepare drafts" })).toBeDisabled();
   view.rerender(<MichaelApplyDialog {...props} count={2} />);
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(onApply).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Grade and save" }));
+  fireEvent.click(screen.getByRole("button", { name: "Prepare drafts" }));
   expect(onApply).toHaveBeenCalledTimes(1);
 });
 

@@ -6,6 +6,13 @@ import { NextRequest } from 'next/server';
 import { GET as GET_HOMEWORK_LIST, POST as POST_HOMEWORK } from '@/app/api/homework/route';
 import { GET as GET_HOMEWORK_SET } from '@/app/api/homework/[setId]/route';
 
+jest.mock("@/lib/admin-auth", () => ({
+  AdminAuthError: class AdminAuthError extends Error {},
+  requireInstructorOrAdmin: jest.fn(async () => ({ email: "lecturer@example.test", role: "admin" })),
+}));
+
+const mockListQuestions = jest.fn();
+jest.mock("@/lib/questions", () => ({ getQuestionsByHomeworkSet: (...args: unknown[]) => mockListQuestions(...args) }));
 const mockListHomeworkSets = jest.fn();
 const mockCreateHomeworkSet = jest.fn();
 const mockGetHomeworkSetById = jest.fn();
@@ -97,6 +104,8 @@ describe('/api/homework routes', () => {
       method: 'POST',
       body: JSON.stringify({
         title: 'Sprint 1 Homework',
+        published: true,
+        visibility: 'published',
         courseId: 'DB101',
         availableFrom: '2026-03-06T08:00:00.000Z',
         availableUntil: '2026-03-12T20:00:00.000Z',
@@ -111,6 +120,8 @@ describe('/api/homework routes', () => {
     expect(response.status).toBe(201);
     expect(mockCreateHomeworkSet).toHaveBeenCalledWith(
       expect.objectContaining({
+        published: false,
+        visibility: 'draft',
         availableFrom: '2026-03-06T08:00:00.000Z',
         availableUntil: '2026-03-12T20:00:00.000Z',
         dueAt: '2026-03-12T20:00:00.000Z',
@@ -232,5 +243,29 @@ describe('/api/homework routes', () => {
     expect(data.studentAccess.published).toBe(false);
     expect(data.studentAccess.entryMode).toBe('hidden');
     expect(data.studentAccess.accessible).toBe(true);
+  });
+});
+
+describe("explicit homework publication", () => {
+  const publishRequest = () => new NextRequest("http://localhost/api/homework/reviewed", {
+    method: "PATCH", body: JSON.stringify({published:true}),
+  });
+  const params = {params:Promise.resolve({setId:"reviewed"})};
+  const homework = { id:"reviewed", title:"SQL", courseId:"demo", availableFrom:"2030-01-02T07:00:00Z", availableUntil:"2030-01-04T08:00:00Z", selectedDatasetId:"data", published:false, visibility:"draft" };
+
+  it("requires valid saved questions before making an assignment visible", async () => {
+    const { PATCH } = await import("@/app/api/homework/[setId]/route");
+    mockGetHomeworkSetById.mockResolvedValue(homework);
+    mockListQuestions.mockResolvedValue([]);
+    mockPublishHomeworkSet.mockClear();
+    const rejected = await PATCH(publishRequest(), params);
+    expect(rejected.status).toBe(422);
+    expect(mockPublishHomeworkSet).not.toHaveBeenCalled();
+
+    mockListQuestions.mockResolvedValue([{id:"q",prompt:"Count rows",expectedResultSchema:[{column:"n"}],points:8,gradingRubric:[]}]);
+    mockPublishHomeworkSet.mockResolvedValue({...homework,published:true,visibility:"published"});
+    const accepted = await PATCH(publishRequest(), params);
+    expect(accepted.status).toBe(200);
+    expect(mockPublishHomeworkSet).toHaveBeenCalledWith("reviewed",true);
   });
 });

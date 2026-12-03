@@ -224,7 +224,7 @@
 
 .quickActionButton {
   padding: 0.75rem 0.9rem;
-  background: linear-gradient(135deg, #0f766e, #0f9b8e);
+  background: var(--michael-action-gradient);
   color: #fff;
 }
 
@@ -246,7 +246,7 @@
 
 .headerActionButton {
   padding: 0.75rem 1rem;
-  background: #2563eb;
+  background: var(--michael-action-gradient);
   color: #fff;
 }
 
@@ -1258,5 +1258,109 @@
 
   .actionSummaryItem {
     padding: 0.8rem 0.85rem;
+  }
+}
+.moreFilters {
+  align-self: center;
+  flex: 1 0 auto;
+}
+.moreFilters summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.moreFilters[open] > div {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+.studentProfilesContainer .focusCard {
+  min-height: 0;
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.studentProfilesContainer .focusHeader p {
+  display: none;
+}
+.studentProfilesContainer .lecturerFocusSection,
+.studentProfilesContainer .filtersSection,
+.studentProfilesContainer .tableSection {
+  padding: 13px;
+}
+.studentProfilesContainer .focusGrid {
+  gap: 6px;
+}
+.studentProfilesContainer .tableSection .compactMetricGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.studentProfilesContainer .studentTable {
+  min-width: 0;
+}
+.tableWrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+@media (max-width: 760px) {
+  .studentProfilesContainer .focusGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .studentProfilesContainer .studentTable thead {
+    display: none;
+  }
+  .studentProfilesContainer .studentTable tbody,
+  .studentProfilesContainer .studentTable tr {
+    display: block;
+  }
+  .studentProfilesContainer .studentTable tr {
+    padding: 8px;
+    border-bottom: 1px solid var(--color-neutral-200);
+  }
+  .studentProfilesContainer .studentTable td {
+    display: block;
+    border: 0;
+    padding: 3px 7px;
+  }
+  .studentProfilesContainer .studentTable td:nth-child(4) {
+    display: none;
+  }
+  .studentProfilesContainer .tableRow .actionsStack {
+    display: flex;
+  }
+  .studentProfilesContainer .studentInfo {
+    min-width: 0;
+  }
+  .studentProfilesContainer .filtersSection > * {
+    max-width: 100%;
+  }
+  .studentProfilesContainer .focusCard {
+    flex-wrap: wrap;
+  }
+}
+
+@keyframes student-drawer-enter {
+  from {
+    opacity: 0.5;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .evidenceDrawer {
+    animation: student-drawer-enter 160ms ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studentProfilesContainer *,
+  .evidenceDrawer * {
+    transition: none !important;
+    animation: none !important;
   }
 }

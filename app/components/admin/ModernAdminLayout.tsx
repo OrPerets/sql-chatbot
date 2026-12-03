@@ -31,10 +31,6 @@ export default function ModernAdminLayout({
       const mobile = window.innerWidth < 1024;
       setIsMobile(mobile);
 
-      if (window.innerWidth < 1280 && window.innerWidth >= 1024) {
-        setIsSidebarCollapsed(true);
-      }
-
       if (!mobile) {
         setIsMobileMenuOpen(false);
       }
@@ -64,20 +60,21 @@ export default function ModernAdminLayout({
   useEffect(() => {
     if (!isMobileMenuOpen) return;
 
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (!target) return;
-
-      if (sidebarContainerRef.current?.contains(target)) {
-        return;
-      }
-
-      setIsMobileMenuOpen(false);
+    const panel = sidebarContainerRef.current;
+    const firstLink = panel?.querySelector<HTMLElement>("a");
+    firstLink?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsMobileMenuOpen(false);
+      if (event.key !== "Tab" || !panel) return;
+      const links = [...panel.querySelectorAll<HTMLElement>("a, button")].filter(item => item.offsetWidth > 0);
+      const first = links[0], last = links[links.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
     };
-
-    document.addEventListener("pointerdown", handlePointerDown, true);
+    document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("pointerdown", handlePointerDown, true);
+      document.removeEventListener("keydown", onKey);
+      document.getElementById("lecturer-menu-trigger")?.focus();
     };
   }, [isMobileMenuOpen]);
 
@@ -90,7 +87,7 @@ export default function ModernAdminLayout({
   };
 
   return (
-    <div className={styles.layout} dir="rtl">
+    <div data-lecturer-theme className={styles.layout} dir="rtl">
       {isMobile && isMobileMenuOpen ? (
         <button
           type="button"
@@ -101,17 +98,19 @@ export default function ModernAdminLayout({
       ) : null}
 
       <div
-        ref={sidebarContainerRef}
+        id="lecturer-sidebar" ref={sidebarContainerRef}
+        role={isMobile && isMobileMenuOpen ? "dialog" : undefined}
+        aria-modal={isMobile && isMobileMenuOpen ? true : undefined}
+        aria-label={isMobile && isMobileMenuOpen ? "ניווט מרצה" : undefined}
         className={`${styles.sidebarContainer} ${
           isMobileMenuOpen ? styles.sidebarContainerOpen : ""
         }`}
       >
+        {isMobile && isMobileMenuOpen && <button type="button" className={styles.closeMenu} onClick={() => setIsMobileMenuOpen(false)}>סגירה</button>}
         <Sidebar
           isCollapsed={!isMobile && isSidebarCollapsed}
           onToggleCollapse={handleToggleSidebar}
           onNavigate={() => setIsMobileMenuOpen(false)}
-          currentUser={currentUser}
-          onLogout={onLogout}
         />
       </div>
 

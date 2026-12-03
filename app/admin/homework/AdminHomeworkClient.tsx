@@ -1,28 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { homeworkDateTimeInput, normalizeHomeworkDateTime } from "@/lib/homework-date-utils";
 import { useSearchParams } from "next/navigation";
-import {
-  AlertTriangle,
-  CalendarClock,
-  CheckCircle2,
-  Clock3,
-  Download,
-  Eye,
-  FileText,
-  Filter,
-  GraduationCap,
-  Inbox,
-  ListChecks,
-  Pencil,
-  RefreshCw,
-  RotateCcw,
-  Search,
-  ShieldAlert,
-  Trash2,
-  Users,
-  X,
-} from "lucide-react";
+import { CalendarClock, CheckCircle2, Download, Eye, FileText, Filter, GraduationCap, Pencil, RefreshCw, RotateCcw, Search, ShieldAlert, Users, X } from "lucide-react";
 
 import { useAdminShell } from "@/app/components/admin/AdminShell";
 import BuilderDashboardPage from "@/app/homework/builder/page";
@@ -43,6 +25,9 @@ type StatusFilter =
   | "in_progress"
   | "submitted"
   | "graded"
+  | "review_draft"
+  | "awaiting_review"
+  | "blocked_drafts"
   | "blocked"
   | "override"
   | "open"
@@ -56,10 +41,24 @@ const STATUS_FILTERS = new Set<StatusFilter>([
   "submitted",
   "graded",
   "blocked",
+  "blocked_drafts",
+  "review_draft",
+  "awaiting_review",
   "override",
   "open",
   "closing_soon",
 ]);
+
+function changeWorkspace(changes: Record<string, string>, push = false) {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("focusRow");
+  url.searchParams.delete("rowIndex");
+  for (const [key, value] of Object.entries(changes)) {
+    if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+  }
+  window.history[push ? "pushState" : "replaceState"](null, "", url.pathname + url.search);
+}
 
 interface AccessEditorState {
   row: AdminHomeworkUserRow;
@@ -120,10 +119,10 @@ function getAttentionReason(row: AdminHomeworkUserRow) {
 }
 
 function getNextAction(row: AdminHomeworkUserRow) {
+  if (row.submission.status === "submitted") return { label: "בדיקת הגשה", tone: "info" };
   if (!row.access.accessible && row.access.availabilityState === "closed" && row.submission.status !== "graded") {
-    return { label: "פתח חלון", tone: "danger" };
+    return { label: "פתיחת חלון", tone: "danger" };
   }
-  if (row.submission.status === "submitted") return { label: "בדוק הגשה", tone: "info" };
   if (row.submission.status === "graded") return { label: "נבדק", tone: "success" };
   if (row.submission.status === "in_progress") return { label: "בדוק טיוטה", tone: "warning" };
   if (row.submission.status === "none" && row.access.accessible) return { label: "מעקב", tone: "neutral" };
@@ -143,20 +142,6 @@ function formatDateTime(value?: string | null) {
     hour: "2-digit",
     minute: "2-digit",
   });
-}
-
-function toDateTimeInputValue(value?: string | null) {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const pad = (part: number) => String(part).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function toIsoFromInputValue(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toISOString();
 }
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -228,12 +213,21 @@ function answerSummary(answer: Submission["answers"][string] | undefined) {
   };
 }
 
-function StudentManagementPanel({ initialFilter }: { initialFilter: StatusFilter }) {
+function StudentManagementPanel({ statusFilter }: { statusFilter: StatusFilter }) {
+  const query = useSearchParams();
+  const requestedSet = query.get("setId") || "";
+  const searchTerm = query.get("q") || "";
+  const requestVersion = useRef(0);
+  const tableRef = useRef<HTMLTableElement>(null);
+  const restoredFocus = useRef("");
+  const focusRow = query.get("focusRow") || "";
+  const fallbackIndex = Number(query.get("rowIndex")) || 0;
+  const [editingWindow, setEditingWindow] = useState(false);
+  const [deadlineFrom, setDeadlineFrom] = useState("");
+  const [deadlineUntil, setDeadlineUntil] = useState("");
   const { academicPeriodQuery } = useAdminShell();
   const [payload, setPayload] = useState<AdminHomeworkManagementPayload | null>(null);
   const [selectedSetId, setSelectedSetId] = useState<string>("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>(initialFilter);
-  const [searchTerm, setSearchTerm] = useState("");
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
   const [bulkFrom, setBulkFrom] = useState("");
   const [bulkUntil, setBulkUntil] = useState("");
@@ -245,6 +239,7 @@ function StudentManagementPanel({ initialFilter }: { initialFilter: StatusFilter
   const [submissionDialog, setSubmissionDialog] = useState<SubmissionDialogState | null>(null);
 
   const loadManagementData = useCallback(async (setId: string) => {
+    const version = ++requestVersion.current;
     setLoading(true);
     setError(null);
     try {
@@ -254,24 +249,29 @@ function StudentManagementPanel({ initialFilter }: { initialFilter: StatusFilter
       }
       const query = `?${params.toString()}`;
       const data = await fetchJson<AdminHomeworkManagementPayload>(`/api/admin/homework-management${query}`);
+      if (version !== requestVersion.current) return;
       setPayload(data);
       setSelectedSetId(data.selectedSet?.id ?? "");
       setSelectedRowKeys([]);
     } catch (loadError) {
+      if (version !== requestVersion.current) return;
+      setPayload(null);
       console.error("Failed to load homework management:", loadError);
       setError(loadError instanceof Error ? loadError.message : "טעינת נתוני המטלות נכשלה.");
     } finally {
-      setLoading(false);
+      if (version === requestVersion.current) setLoading(false);
     }
   }, [academicPeriodQuery]);
 
   useEffect(() => {
-    void loadManagementData("");
-  }, [loadManagementData]);
-
-  useEffect(() => {
-    setStatusFilter(initialFilter);
-  }, [initialFilter]);
+    setPayload(null);
+    setEditingWindow(false);
+    setAccessEditor(null);
+    setSubmissionDialog(null);
+    setSuccess(null);
+    void loadManagementData(requestedSet);
+    return () => { requestVersion.current += 1; };
+  }, [loadManagementData, requestedSet]);
 
   const rows = useMemo(() => payload?.rows ?? [], [payload?.rows]);
   const selectedSet = payload?.selectedSet ?? null;
@@ -293,6 +293,9 @@ function StudentManagementPanel({ initialFilter }: { initialFilter: StatusFilter
       const matchesFilter =
         statusFilter === "all" ||
         (statusFilter === "attention" && Boolean(attentionReason)) ||
+        (statusFilter === "review_draft" && row.submission.hasGradingDraft) ||
+        (statusFilter === "awaiting_review" && row.submission.status === "submitted" && !row.submission.hasGradingDraft) ||
+        (statusFilter === "blocked_drafts" && row.submission.status === "in_progress" && row.access.availabilityState === "closed") ||
         (statusFilter === "blocked" && !row.access.accessible && row.access.availabilityState === "closed") ||
         (statusFilter === "override" && row.access.hasOverride) ||
         (statusFilter === "open" && row.access.accessible && row.access.availabilityState === "open") ||
@@ -310,6 +313,28 @@ function StudentManagementPanel({ initialFilter }: { initialFilter: StatusFilter
       );
     });
   }, [rowItems, searchTerm, statusFilter]);
+
+  useEffect(() => {
+    if (!focusRow) {
+      restoredFocus.current = "";
+      return;
+    }
+    if (loading || !payload || restoredFocus.current === focusRow) return;
+    const rows = Array.from(
+      tableRef.current?.querySelectorAll<HTMLTableRowElement>("tr[data-roster-key]") ?? [],
+    );
+    const target =
+      rows.find((row) => row.dataset.rosterKey === focusRow) ??
+      rows[Math.max(0, Math.min(fallbackIndex, rows.length - 1))];
+    const action =
+      target?.querySelector<HTMLElement>("[data-roster-action]") ??
+      document.querySelector<HTMLElement>("#assignment-picker");
+    if (action) {
+      restoredFocus.current = focusRow;
+      action.focus({ preventScroll: true });
+      if (target) target.scrollIntoView({ block: "nearest", behavior: "instant" });
+    }
+  }, [focusRow, fallbackIndex, loading, payload, filteredRows]);
 
   const selectedRowKeySet = useMemo(() => new Set(selectedRowKeys), [selectedRowKeys]);
   const selectedRows = useMemo(
@@ -332,8 +357,8 @@ function StudentManagementPanel({ initialFilter }: { initialFilter: StatusFilter
   const openAccessEditor = (row: AdminHomeworkUserRow) => {
     setAccessEditor({
       row,
-      availableFrom: toDateTimeInputValue(row.access.effectiveAvailableFrom || row.access.globalAvailableFrom),
-      availableUntil: toDateTimeInputValue(row.access.effectiveAvailableUntil || row.access.globalAvailableUntil),
+      availableFrom: homeworkDateTimeInput(row.access.effectiveAvailableFrom || row.access.globalAvailableFrom),
+      availableUntil: homeworkDateTimeInput(row.access.effectiveAvailableUntil || row.access.globalAvailableUntil),
     });
     setError(null);
     setSuccess(null);
@@ -350,8 +375,8 @@ function StudentManagementPanel({ initialFilter }: { initialFilter: StatusFilter
         body: JSON.stringify({
           homeworkSetId: selectedSet.id,
           userEmail: accessEditor.row.user.email,
-          availableFrom: toIsoFromInputValue(accessEditor.availableFrom),
-          availableUntil: toIsoFromInputValue(accessEditor.availableUntil),
+          availableFrom: normalizeHomeworkDateTime(accessEditor.availableFrom),
+          availableUntil: normalizeHomeworkDateTime(accessEditor.availableUntil),
         }),
       });
       setSuccess("חלון הזמנים האישי נשמר.");
@@ -394,8 +419,8 @@ function StudentManagementPanel({ initialFilter }: { initialFilter: StatusFilter
         body: JSON.stringify({
           homeworkSetId: selectedSet.id,
           userEmail: row.user.email,
-          availableFrom: toIsoFromInputValue(bulkFrom),
-          availableUntil: toIsoFromInputValue(bulkUntil),
+          availableFrom: normalizeHomeworkDateTime(bulkFrom),
+          availableUntil: normalizeHomeworkDateTime(bulkUntil),
         }),
       })));
       setSuccess(`עודכנו ${selectedRows.length} סטודנטים.`);
@@ -450,158 +475,257 @@ function StudentManagementPanel({ initialFilter }: { initialFilter: StatusFilter
     }
   };
 
+  const returnParams = new URLSearchParams(query.toString());
+  returnParams.set("mode", "students");
+  returnParams.set("view", statusFilter);
+  if (selectedSetId) returnParams.set("setId", selectedSetId);
+  const returnTo = "/admin/homework?" + returnParams.toString();
+  const builderLink = (section: string, submissionId?: string, rowKey?: string, rowIndex = 0) => {
+    const destination = new URL(returnTo, "https://michael.local");
+    if (rowKey) {
+      destination.searchParams.set("focusRow", rowKey);
+      destination.searchParams.set("rowIndex", String(rowIndex));
+    }
+    const params = new URLSearchParams(section === "grade" ? academicPeriodQuery : "");
+    params.set("returnTo", destination.pathname + destination.search);
+    if (submissionId) params.set("submissionId", submissionId);
+    return `/homework/builder/${encodeURIComponent(selectedSetId)}/${section}?${params}`;
+  };
+  const filters: Array<[StatusFilter, string, number]> = [
+    ["all", "כולם", rows.length],
+    ["submitted", "לבדיקה", payload?.summary.submitted || 0],
+    ["in_progress", "טיוטות", payload?.summary.inProgress || 0],
+    ["none", "ללא הגשה", payload?.summary.noSubmission || 0],
+    ["graded", "נבדקו", payload?.summary.graded || 0],
+  ];
+  const additional: Array<[StatusFilter, string, number]> = [
+    [
+      "awaiting_review",
+      "ממתינות לבדיקה",
+      rows.filter((row) => row.submission.status === "submitted" && !row.submission.hasGradingDraft).length,
+    ],
+    ["review_draft", "טיוטות בדיקה", rows.filter((row) => row.submission.hasGradingDraft).length],
+    ["attention", "דורשים טיפול", triage.attention],
+    ["blocked", "סגור לגישה", payload?.summary.blockedByClosedWindow || 0],
+    [
+      "blocked_drafts",
+      "טיוטות שנסגרו להגשה",
+      rows.filter(
+        (row) => row.submission.status === "in_progress" && row.access.availabilityState === "closed",
+      ).length,
+    ],
+    ["override", "חלון אישי", payload?.summary.overrides || 0],
+    ["open", "פתוח להגשה", triage.open],
+    ["closing_soon", "נסגר בקרוב", triage.closingSoon],
+  ];
+  const activeAdditional = additional.find(([value]) => value === statusFilter);
+  const saveDeadline = async () => {
+    if (!selectedSet || !deadlineFrom || !deadlineUntil) return;
+    if (new Date(deadlineFrom) >= new Date(deadlineUntil)) {
+      setError("מועד הסגירה חייב להיות אחרי מועד הפתיחה.");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await fetchJson("/api/homework/" + encodeURIComponent(selectedSet.id), {
+        method: "PUT",
+        body: JSON.stringify({
+          availableFrom: normalizeHomeworkDateTime(deadlineFrom),
+          availableUntil: normalizeHomeworkDateTime(deadlineUntil),
+        }),
+      });
+      setEditingWindow(false);
+      setSuccess("חלון ההגשה עודכן.");
+      await loadManagementData(selectedSet.id);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "עדכון החלון נכשל.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <section className={styles.management} dir="rtl">
-      <div className={styles.managementHeader}>
+    <section className={styles.management} dir="rtl" aria-label="הגשות למטלה">
+      <header className={styles.assignmentHead}>
         <div>
-          <h2>בקרת מטלה</h2>
-          <p>{selectedSet ? selectedSet.title : "בחר מטלה כדי לראות הגשות, חסימות ופתיחות אישיות."}</p>
-        </div>
-        <div className={styles.headerActions}>
-          <button type="button" className={styles.secondaryButton} onClick={() => loadManagementData(selectedSetId)} disabled={loading}>
-            <RefreshCw size={16} />
-            רענן
-          </button>
-          <button
-            type="button"
-            className={styles.secondaryButton}
-            onClick={() => downloadCsv(filteredRows.map((item) => item.row), selectedSet?.title || "homework")}
-            disabled={filteredRows.length === 0}
-          >
-            <Download size={16} />
-            יצוא CSV
-          </button>
-        </div>
-      </div>
-
-      <div className={styles.triageStrip} aria-label="סינון מהיר לפי מצב">
-        <button
-          type="button"
-          className={statusFilter === "attention" ? styles.activeTriage : ""}
-          data-tone="warning"
-          onClick={() => setStatusFilter("attention")}
-        >
-          <AlertTriangle size={18} />
-          <strong>{triage.attention}</strong>
-          <span>צריך טיפול</span>
-        </button>
-        <button
-          type="button"
-          className={statusFilter === "submitted" ? styles.activeTriage : ""}
-          data-tone="info"
-          onClick={() => setStatusFilter("submitted")}
-        >
-          <CheckCircle2 size={18} />
-          <strong>{payload?.summary.submitted ?? 0}</strong>
-          <span>הוגשו לבדיקה</span>
-        </button>
-        <button
-          type="button"
-          className={statusFilter === "none" ? styles.activeTriage : ""}
-          data-tone="neutral"
-          onClick={() => setStatusFilter("none")}
-        >
-          <Inbox size={18} />
-          <strong>{payload?.summary.noSubmission ?? 0}</strong>
-          <span>ללא הגשה</span>
-        </button>
-        <button
-          type="button"
-          className={statusFilter === "blocked" ? styles.activeTriage : ""}
-          data-tone="danger"
-          onClick={() => setStatusFilter("blocked")}
-        >
-          <ShieldAlert size={18} />
-          <strong>{payload?.summary.blockedByClosedWindow ?? 0}</strong>
-          <span>סגור לגישה</span>
-        </button>
-        <button
-          type="button"
-          className={statusFilter === "override" ? styles.activeTriage : ""}
-          data-tone="override"
-          onClick={() => setStatusFilter("override")}
-        >
-          <CalendarClock size={18} />
-          <strong>{payload?.summary.overrides ?? 0}</strong>
-          <span>פתיחות אישיות</span>
-        </button>
-        <button
-          type="button"
-          className={statusFilter === "closing_soon" ? styles.activeTriage : ""}
-          data-tone="closing"
-          onClick={() => setStatusFilter("closing_soon")}
-        >
-          <Clock3 size={18} />
-          <strong>{triage.closingSoon}</strong>
-          <span>נסגר בקרוב</span>
-        </button>
-      </div>
-
-      <div className={styles.toolbar}>
-        <label className={styles.field}>
-          <span>מטלה</span>
+          <label htmlFor="assignment-picker">מטלה</label>
           <select
+            id="assignment-picker"
             value={selectedSetId}
-            onChange={(event) => {
-              setSelectedSetId(event.target.value);
-              void loadManagementData(event.target.value);
-            }}
+            onChange={(event) => changeWorkspace({ setId: event.target.value }, true)}
           >
-            {(payload?.homeworkSets ?? []).map((set) => (
+            {!payload?.homeworkSets.length && <option value="">בחירת מטלה</option>}
+            {payload?.homeworkSets.map((set) => (
               <option key={set.id} value={set.id}>
                 {set.title}
               </option>
             ))}
           </select>
-        </label>
-        <label className={styles.searchField}>
+        </div>
+        {selectedSet && (
+          <div className={styles.lifecycle}>
+            <span className={styles.stateLabel} data-published={selectedSet.published}>{selectedSet.published ? "פורסמה" : "טיוטה"}</span>
+            <Link
+              href={builderLink(selectedSet.published ? "grade" : "publish")}
+              className={styles.primaryButton}
+            >
+              {selectedSet.published ? <GraduationCap size={16} /> : <CheckCircle2 size={16} />}{" "}
+              {selectedSet.published ? "בדיקת הגשות" : "סקירה ופרסום"}
+            </Link>
+            <details
+              className={styles.actionMenu}
+              onClick={(event) => {
+                if ((event.target as HTMLElement).closest("button,a")) event.currentTarget.open = false;
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.currentTarget.open = false;
+                  event.currentTarget.querySelector("summary")?.focus();
+                }
+              }}
+              onBlur={(event) => {
+                if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node))
+                  event.currentTarget.open = false;
+              }}
+            >
+              <summary aria-label="פעולות למטלה">פעולות נוספות</summary>
+              <div>
+                <Link href={builderLink("edit")}>
+                  <Pencil size={16} />
+                  עריכת מטלה
+                </Link>
+                <Link href={builderLink("preview")}>
+                  <Eye size={16} />
+                  תצוגת סטודנט
+                </Link>
+                <Link href={builderLink("publish")}>
+                  <CheckCircle2 size={16} />
+                  ניהול פרסום
+                </Link>
+                <button
+                  onClick={() => {
+                    setDeadlineFrom(homeworkDateTimeInput(selectedSet.availableFrom));
+                    setDeadlineUntil(homeworkDateTimeInput(selectedSet.availableUntil || selectedSet.dueAt));
+                    setEditingWindow(true);
+                  }}
+                >
+                  <CalendarClock size={16} />
+                  עריכת מועד הגשה
+                </button>
+                <button onClick={() => void loadManagementData(selectedSetId)} disabled={loading}>
+                  <RefreshCw size={16} />
+                  רענון
+                </button>
+                <button
+                  onClick={() =>
+                    downloadCsv(
+                      filteredRows.map((item) => item.row),
+                      selectedSet.title,
+                    )
+                  }
+                  disabled={!filteredRows.length}
+                >
+                  <Download size={16} />
+                  ייצוא CSV
+                </button>
+              </div>
+            </details>
+          </div>
+        )}
+      </header>
+      {editingWindow && (
+        <form
+          className={styles.deadlineEditor}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveDeadline();
+          }}
+        >
+          <label>
+            פתיחת המטלה
+            <input
+              type="datetime-local"
+              required
+              value={deadlineFrom}
+              onChange={(e) => setDeadlineFrom(e.target.value)}
+            />
+          </label>
+          <label>
+            סגירת המטלה
+            <input
+              type="datetime-local"
+              required
+              value={deadlineUntil}
+              onChange={(e) => setDeadlineUntil(e.target.value)}
+            />
+          </label>
+          <button className={styles.primaryButton} disabled={saving}>
+            שמירת מועדים
+          </button>
+          <button type="button" className={styles.secondaryButton} onClick={() => setEditingWindow(false)}>
+            ביטול
+          </button>
+        </form>
+      )}
+      <div className={styles.filterLine}>
+        <div className={styles.filterChips} aria-label="מצב ההגשה">
+          {filters.map(([value, label, count]) => (
+            <button
+              type="button"
+              key={value}
+              aria-pressed={statusFilter === value}
+              onClick={() => changeWorkspace({ view: value })}
+            >
+              {label}
+              <b>{count}</b>
+            </button>
+          ))}
+        </div>
+        <label className={styles.compactSearch}>
           <Search size={16} />
           <input
             value={searchTerm}
-            onChange={(event) => setSearchTerm(event.target.value)}
-            placeholder="חיפוש לפי שם, אימייל או ת.ז"
+            onChange={(event) => changeWorkspace({ q: event.target.value })}
+            aria-label="חיפוש סטודנט"
+            placeholder="חיפוש סטודנט"
           />
         </label>
-        <label className={styles.field}>
-          <span>תצוגה</span>
-          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}>
-            <option value="attention">צריך טיפול</option>
-            <option value="all">כולם</option>
-            <option value="open">פתוחים עכשיו</option>
-            <option value="closing_soon">נסגר בקרוב</option>
-            <option value="none">ללא הגשה</option>
-            <option value="in_progress">בתהליך</option>
-            <option value="submitted">הוגש</option>
-            <option value="graded">נבדק</option>
-            <option value="blocked">סגור לגישה</option>
-            <option value="override">פתיחות אישיות</option>
+        <label className={styles.advanced}>
+          <Filter size={16} />
+          <select
+            aria-label="מסננים נוספים"
+            value={activeAdditional ? statusFilter : ""}
+            onChange={(e) => changeWorkspace({ view: e.target.value || "all" })}
+          >
+            <option value="">עוד מסננים</option>
+            {additional.map(([value, label, count]) => (
+              <option key={value} value={value}>
+                {label} ({count})
+              </option>
+            ))}
           </select>
         </label>
-        <div className={styles.resultCount}>
-          <Filter size={15} />
-          {filteredRows.length} מתוך {rows.length}
-        </div>
       </div>
-
-      {payload?.summary ? (
-        <div className={styles.statsGrid}>
-          <div className={styles.statCard} data-tone="total"><Users size={18} /><strong>{payload.summary.totalUsers}</strong><span>סטודנטים</span></div>
-          <div className={styles.statCard} data-tone="open"><ListChecks size={18} /><strong>{triage.open}</strong><span>פתוחים עכשיו</span></div>
-          <div className={styles.statCard} data-tone="warning"><FileText size={18} /><strong>{payload.summary.noSubmission}</strong><span>ללא הגשה</span></div>
-          <div className={styles.statCard} data-tone="info"><CheckCircle2 size={18} /><strong>{payload.summary.submitted}</strong><span>הוגשו</span></div>
-          <div className={styles.statCard} data-tone="success"><GraduationCap size={18} /><strong>{payload.summary.graded}</strong><span>נבדקו</span></div>
-          <div className={styles.statCard} data-tone="danger"><ShieldAlert size={18} /><strong>{payload.summary.blockedByClosedWindow}</strong><span>סגור לגישה</span></div>
-        </div>
-      ) : null}
-
+      {searchTerm && <span role="status">{filteredRows.length} תוצאות</span>}
       {selectedRows.length > 0 ? (
         <div className={styles.bulkBar}>
           <div className={styles.bulkMeta}>
             <strong>{selectedRows.length} נבחרו</strong>
             <span>החלת חלון אישי רק על הסטודנטים המסומנים</span>
           </div>
-          <input type="datetime-local" value={bulkFrom} onChange={(event) => setBulkFrom(event.target.value)} aria-label="תחילת חלון אישי" />
-          <input type="datetime-local" value={bulkUntil} onChange={(event) => setBulkUntil(event.target.value)} aria-label="סיום חלון אישי" />
+          <input
+            type="datetime-local"
+            value={bulkFrom}
+            onChange={(event) => setBulkFrom(event.target.value)}
+            aria-label="תחילת חלון אישי"
+          />
+          <input
+            type="datetime-local"
+            value={bulkUntil}
+            onChange={(event) => setBulkUntil(event.target.value)}
+            aria-label="סיום חלון אישי"
+          />
           <button
             type="button"
             className={styles.primaryButton}
@@ -613,22 +737,40 @@ function StudentManagementPanel({ initialFilter }: { initialFilter: StatusFilter
         </div>
       ) : null}
 
-      {error ? <div className={styles.errorBanner}>{error}</div> : null}
-      {success ? <div className={styles.successBanner}>{success}</div> : null}
+      {error ? (
+        <div role="alert" className={styles.errorBanner}>
+          {error}
+        </div>
+      ) : null}
+      {success ? (
+        <div role="status" className={styles.successBanner}>
+          {success}
+        </div>
+      ) : null}
       {loading ? <div className={styles.loadingState}>טוען נתוני מטלות...</div> : null}
 
-      {!loading ? (
+      {!loading && !error && !selectedSet && (
+        <p role="status">
+          בחרו מטלה קיימת או <Link href="/homework/builder/create">צרו מטלה חדשה</Link>.
+        </p>
+      )}
+      {!loading && !error && selectedSet ? (
         <div className={styles.tableWrap}>
-          <table className={styles.table}>
+          <table ref={tableRef} className={styles.table}>
             <thead>
               <tr>
                 <th>
                   <input
                     type="checkbox"
-                    checked={filteredRows.length > 0 && filteredRows.every((item) => selectedRowKeySet.has(item.rowKey))}
+                    checked={
+                      filteredRows.length > 0 &&
+                      filteredRows.every((item) => selectedRowKeySet.has(item.rowKey))
+                    }
                     onChange={(event) => {
                       if (event.target.checked) {
-                        setSelectedRowKeys((current) => Array.from(new Set([...current, ...filteredRows.map((item) => item.rowKey)])));
+                        setSelectedRowKeys((current) =>
+                          Array.from(new Set([...current, ...filteredRows.map((item) => item.rowKey)])),
+                        );
                       } else {
                         const visible = new Set(filteredRows.map((item) => item.rowKey));
                         setSelectedRowKeys((current) => current.filter((rowKey) => !visible.has(rowKey)));
@@ -639,92 +781,115 @@ function StudentManagementPanel({ initialFilter }: { initialFilter: StatusFilter
                 </th>
                 <th>סטודנט</th>
                 <th>מצב</th>
-                <th>גישה</th>
                 <th>ציון</th>
-                <th>התקדמות</th>
-                <th>תאריכים</th>
-                <th>פעולה מומלצת</th>
-                <th>פעולות</th>
+                <th>פעולה</th>
+                <th>פרטים</th>
               </tr>
             </thead>
             <tbody>
-              {filteredRows.map(({ row, rowKey, attentionReason, closingSoon }) => {
+              {filteredRows.map(({ row, rowKey, attentionReason, closingSoon }, rowIndex) => {
                 const nextAction = getNextAction(row);
                 return (
-                <tr key={rowKey} data-attention={attentionReason ? "true" : "false"}>
-                  <td className={styles.selectionCell} data-label="בחירה">
-                    <input
-                      type="checkbox"
-                      checked={selectedRowKeySet.has(rowKey)}
-                      onChange={(event) => {
-                        setSelectedRowKeys((current) => event.target.checked
-                          ? Array.from(new Set([...current, rowKey]))
-                          : current.filter((currentKey) => currentKey !== rowKey));
-                      }}
-                      aria-label={`בחר ${row.user.name}`}
-                    />
-                  </td>
-                  <td className={styles.studentCell} data-label="סטודנט">
-                    <strong>{row.user.name}</strong>
-                    <span dir="ltr">{row.user.email}</span>
-                    {row.user.studentIdNumber ? <small>ת.ז {row.user.studentIdNumber}</small> : null}
-                  </td>
-                  <td className={styles.stateCell} data-label="מצב">
-                    <span className={styles.statusBadge} data-status={row.submission.status}>
-                      {STATUS_LABELS[row.submission.status] || row.submission.status}
-                    </span>
-                    {attentionReason ? <small className={styles.attentionReason}>{attentionReason}</small> : null}
-                  </td>
-                  <td className={styles.accessCell} data-label="גישה">
-                    <span className={styles.accessState} data-state={row.access.availabilityState}>
-                      {STATUS_LABELS[row.access.availabilityState] || row.access.availabilityState}
-                    </span>
-                    {row.access.hasOverride ? <span className={styles.overrideTag}>אישי</span> : <span className={styles.mutedText}>גלובלי</span>}
-                    <small>{row.access.availabilityMessage}</small>
-                  </td>
-                  <td className={styles.scoreCell} data-label="ציון">{typeof row.submission.overallScore === "number" ? row.submission.overallScore : "-"}</td>
-                  <td data-label="התקדמות">
-                    <div className={styles.progressCell}>
-                      <span>{row.submission.answeredCount}/{row.submission.totalQuestions}</span>
-                      <div className={styles.progressTrack}>
-                        <div style={{ width: `${Math.round(row.submission.progress * 100)}%` }} />
-                      </div>
-                    </div>
-                  </td>
-                  <td className={styles.dateCell} data-label="תאריכים">
-                    <span>{formatDateTime(row.access.effectiveAvailableFrom)}</span>
-                    <span>{formatDateTime(row.access.effectiveAvailableUntil)}</span>
-                    {row.submission.submittedAt ? <small>הוגש: {formatDateTime(row.submission.submittedAt)}</small> : null}
-                    {closingSoon ? <small className={styles.closingSoon}>נסגר בקרוב</small> : null}
-                  </td>
-                  <td data-label="פעולה">
-                    <span className={styles.actionChip} data-tone={nextAction.tone}>{nextAction.label}</span>
-                  </td>
-                  <td data-label="פעולות">
-                    <div className={styles.rowActions}>
-                      <button type="button" onClick={() => openAccessEditor(row)} title="ערוך חלון אישי" aria-label="ערוך חלון אישי">
-                        <Pencil size={15} />
-                      </button>
-                      <button type="button" onClick={() => openSubmission(row)} title="פתח הגשה" aria-label="פתח הגשה">
-                        <Eye size={15} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => clearAccessOverride(row)}
-                        disabled={!row.access.hasOverride || saving}
-                        title="מחק חלון אישי"
-                        aria-label="מחק חלון אישי"
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              );
+                  <tr
+                    key={rowKey}
+                    data-roster-key={rowKey}
+                    data-attention={attentionReason ? "true" : "false"}
+                  >
+                    <td className={styles.selectionCell} data-label="בחירה">
+                      <input
+                        type="checkbox"
+                        checked={selectedRowKeySet.has(rowKey)}
+                        onChange={(event) => {
+                          setSelectedRowKeys((current) =>
+                            event.target.checked
+                              ? Array.from(new Set([...current, rowKey]))
+                              : current.filter((currentKey) => currentKey !== rowKey),
+                          );
+                        }}
+                        aria-label={`בחר ${row.user.name}`}
+                      />
+                    </td>
+                    <td className={styles.studentCell} data-label="סטודנט">
+                      <strong>{row.user.name}</strong>
+                      <span dir="ltr">{row.user.email}</span>
+                      {row.user.studentIdNumber ? <small>ת.ז {row.user.studentIdNumber}</small> : null}
+                    </td>
+                    <td className={styles.stateCell} data-label="מצב">
+                      <span className={styles.statusBadge} data-status={row.submission.status}>
+                        {STATUS_LABELS[row.submission.status] || row.submission.status}
+                      </span>
+                      {attentionReason ? (
+                        <small className={styles.attentionReason}>{attentionReason}</small>
+                      ) : null}
+                    </td>
+                    <td className={styles.scoreCell} data-label="ציון">
+                      {typeof row.submission.overallScore === "number" ? row.submission.overallScore : "—"}
+                    </td>
+                    <td className={styles.nextCell} data-label="פעולה">
+                      {row.submission.id && ["submitted", "graded"].includes(row.submission.status) ? (
+                        <Link
+                          data-roster-action
+                          href={builderLink("grade", row.submission.id, rowKey, rowIndex)}
+                          className={styles.actionLink}
+                        >
+                          {row.submission.status === "graded" ? "הצגת בדיקה" : "בדיקת הגשה"}
+                        </Link>
+                      ) : (
+                        <button
+                          data-roster-action
+                          type="button"
+                          className={styles.actionLink}
+                          onClick={() =>
+                            nextAction.tone === "danger" || row.submission.status === "none"
+                              ? openAccessEditor(row)
+                              : openSubmission(row)
+                          }
+                        >
+                          {row.submission.status === "none" ? "חלון הגשה" : nextAction.label}
+                        </button>
+                      )}
+                    </td>
+                    <td className={styles.detailsCell} data-label="פרטים">
+                      <details>
+                        <summary>פרטים</summary>
+                        <div className={styles.rowDetails}>
+                          <span>
+                            {STATUS_LABELS[row.access.availabilityState]} ·{" "}
+                            {row.access.hasOverride ? "חלון אישי" : "חלון המטלה"}
+                          </span>
+                          <span>
+                            {formatDateTime(row.access.effectiveAvailableFrom)} –{" "}
+                            {formatDateTime(row.access.effectiveAvailableUntil)}
+                          </span>
+                          <span>
+                            התקדמות {row.submission.answeredCount}/{row.submission.totalQuestions}
+                          </span>
+                          {row.submission.submittedAt && (
+                            <span>הוגש {formatDateTime(row.submission.submittedAt)}</span>
+                          )}
+                          {closingSoon && <span>נסגר בקרוב</span>}
+                          <button type="button" onClick={() => openAccessEditor(row)}>
+                            עריכת חלון אישי
+                          </button>
+                          <button type="button" onClick={() => openSubmission(row)}>
+                            פרטי ההגשה ופתיחה מחדש
+                          </button>
+                          {row.access.hasOverride && (
+                            <button type="button" onClick={() => clearAccessOverride(row)} disabled={saving}>
+                              מחיקת חלון אישי
+                            </button>
+                          )}
+                        </div>
+                      </details>
+                    </td>
+                  </tr>
+                );
               })}
               {filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className={styles.emptyTable}>אין משתמשים שתואמים לסינון.</td>
+                  <td colSpan={6} className={styles.emptyTable}>
+                    אין משתמשים שתואמים לסינון.
+                  </td>
                 </tr>
               ) : null}
             </tbody>
@@ -745,7 +910,10 @@ function StudentManagementPanel({ initialFilter }: { initialFilter: StatusFilter
               <div className={styles.windowCompare}>
                 <div>
                   <span>חלון גלובלי</span>
-                  <strong>{formatDateTime(accessEditor.row.access.globalAvailableFrom)} - {formatDateTime(accessEditor.row.access.globalAvailableUntil)}</strong>
+                  <strong>
+                    {formatDateTime(accessEditor.row.access.globalAvailableFrom)} -{" "}
+                    {formatDateTime(accessEditor.row.access.globalAvailableUntil)}
+                  </strong>
                 </div>
                 <div>
                   <span>מצב נוכחי</span>
@@ -754,16 +922,35 @@ function StudentManagementPanel({ initialFilter }: { initialFilter: StatusFilter
               </div>
               <label className={styles.field}>
                 <span>פתיחה</span>
-                <input type="datetime-local" value={accessEditor.availableFrom} onChange={(event) => setAccessEditor({ ...accessEditor, availableFrom: event.target.value })} />
+                <input
+                  type="datetime-local"
+                  value={accessEditor.availableFrom}
+                  onChange={(event) =>
+                    setAccessEditor({ ...accessEditor, availableFrom: event.target.value })
+                  }
+                />
               </label>
               <label className={styles.field}>
                 <span>סגירה</span>
-                <input type="datetime-local" value={accessEditor.availableUntil} onChange={(event) => setAccessEditor({ ...accessEditor, availableUntil: event.target.value })} />
+                <input
+                  type="datetime-local"
+                  value={accessEditor.availableUntil}
+                  onChange={(event) =>
+                    setAccessEditor({ ...accessEditor, availableUntil: event.target.value })
+                  }
+                />
               </label>
             </div>
             <div className={styles.modalActions}>
-              <button type="button" className={styles.secondaryButton} onClick={() => setAccessEditor(null)}>ביטול</button>
-              <button type="button" className={styles.primaryButton} onClick={saveAccessOverride} disabled={saving || !accessEditor.availableFrom || !accessEditor.availableUntil}>
+              <button type="button" className={styles.secondaryButton} onClick={() => setAccessEditor(null)}>
+                ביטול
+              </button>
+              <button
+                type="button"
+                className={styles.primaryButton}
+                onClick={saveAccessOverride}
+                disabled={saving || !accessEditor.availableFrom || !accessEditor.availableUntil}
+              >
                 שמור
               </button>
             </div>
@@ -906,37 +1093,34 @@ export default function AdminHomeworkClient() {
   const searchParams = useSearchParams();
   const requestedMode = searchParams.get("mode");
   const requestedView = searchParams.get("view");
-  const [mode, setMode] = useState<Mode>(requestedMode === "builder" ? "builder" : "students");
-  const initialFilter = isStatusFilter(requestedView) ? requestedView : "attention";
-
-  useEffect(() => {
-    setMode(requestedMode === "builder" ? "builder" : "students");
-  }, [requestedMode]);
+  const mode: Mode = requestedMode === "builder" ? "builder" : "students";
+  const initialFilter = requestedView === "closed" ? "blocked" : isStatusFilter(requestedView) ? requestedView : "all";
 
   return (
     <div className={styles.shell}>
-      <div className={styles.modeTabs} role="tablist" aria-label="מצבי ניהול מטלות">
+      <div className={styles.modeTabs} role="group" aria-label="תצוגת מטלות">
         <button
           type="button"
           className={mode === "students" ? styles.activeTab : ""}
-          onClick={() => setMode("students")}
+          onClick={() => changeWorkspace({mode:"students"}, true)}
           aria-pressed={mode === "students"}
         >
           <Users size={16} />
-          ניהול הגשות
+          הגשות
         </button>
         <button
           type="button"
           className={mode === "builder" ? styles.activeTab : ""}
-          onClick={() => setMode("builder")}
+          onClick={() => changeWorkspace({mode:"builder"}, true)}
           aria-pressed={mode === "builder"}
         >
           <FileText size={16} />
-          בניית מטלות
+          ספריית המטלות
         </button>
+        <Link href="/homework/builder/create" className={styles.createLink}>+ מטלה חדשה</Link>
       </div>
 
-      {mode === "builder" ? <BuilderDashboardPage /> : <StudentManagementPanel initialFilter={initialFilter} />}
+      {mode === "builder" ? <BuilderDashboardPage /> : <StudentManagementPanel statusFilter={initialFilter} />}
     </div>
   );
 }

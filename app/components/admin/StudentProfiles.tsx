@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
 import {
   AlertTriangle,
@@ -247,6 +248,8 @@ interface AdminStudentEvidenceBundle {
 }
 
 interface StudentProfilesProps {
+  sharedSearch?: string;
+  onSearch?: (value: string) => void;
   onClose?: () => void;
 }
 
@@ -668,24 +671,41 @@ function buildLecturerActionItems(bundle: AdminStudentEvidenceBundle) {
   return items.slice(0, 3);
 }
 
-export default function StudentProfiles({ onClose }: StudentProfilesProps) {
+export default function StudentProfiles({ onClose, sharedSearch, onSearch }: StudentProfilesProps) {
   const { academicPeriod, academicPeriodQuery } = useAdminShell();
   const [isMounted, setIsMounted] = useState(false);
+  const rosterRequest = useRef(0);
   const [profiles, setProfiles] = useState<StudentProfileRow[]>([]);
   const [analytics, setAnalytics] = useState<StudentAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
-  const [searchTerm, setSearchTerm] = useState("");
+  const [localSearch, setLocalSearch] = useState("");
+  const searchTerm = sharedSearch ?? localSearch;
+  const setSearchTerm = onSearch ?? setLocalSearch;
   const [selectedScore, setSelectedScore] = useState("");
   const [selectedRisk, setSelectedRisk] = useState("");
+  const requestedFilter = useSearchParams().get("status");
   const [selectedOperationalFilter, setSelectedOperationalFilter] = useState<OperationalFilter>("");
+  useEffect(() => {
+    const supported = ["needs_review","missing_submissions","stale_profile","needs_recalculation","low_activity","no_evidence"];
+    setSelectedOperationalFilter(supported.includes(requestedFilter || "") ? requestedFilter as OperationalFilter : "");
+  },[requestedFilter]);
   const [selectedTopic, setSelectedTopic] = useState("");
   const [sortMode, setSortMode] = useState<SortMode>("priority");
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [selectedProfile, setSelectedProfile] = useState<StudentProfileRow | null>(null);
   const [selectedEvidence, setSelectedEvidence] = useState<AdminStudentEvidenceBundle | null>(null);
+  const drawerRef = useRef<HTMLElement | null>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const evidenceRequest = useRef(0);
+  const closeEvidence = useCallback(() => {
+    evidenceRequest.current++;
+    setSelectedProfile(null);
+    setSelectedEvidence(null);
+    setDrawerError(null);
+  }, []);
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [drawerError, setDrawerError] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
@@ -693,6 +713,7 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
   const [goalDraft, setGoalDraft] = useState("");
 
   const fetchProfiles = useCallback(async () => {
+    const request = ++rosterRequest.current;
     try {
       setLoading(true);
       setError(null);
@@ -714,6 +735,7 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
       const response = await fetch(`/api/admin/students?${params}`);
       const data = await response.json();
 
+      if (request !== rosterRequest.current) return;
       if (!data.success) {
         setError(data.error || "שגיאה בטעינת פרופילי הסטודנטים");
         return;
@@ -722,10 +744,11 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
       setProfiles((data.data.profiles || []).map(normalizeProfileRow));
       setTotalPages(data.data.totalPages || 1);
     } catch (fetchError) {
+      if (request !== rosterRequest.current) return;
       console.error("Failed to fetch student profiles:", fetchError);
       setError("שגיאת רשת בטעינת פרופילי הסטודנטים");
     } finally {
-      setLoading(false);
+      if (request === rosterRequest.current) setLoading(false);
     }
   }, [
     academicPeriodQuery,
@@ -802,20 +825,40 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-
+    const opener = openerRef.current;
+    drawerRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeEvidence();
+      } else if (event.key === "Tab") {
+        const focusable = [...(drawerRef.current?.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], textarea:not([disabled]), input:not([disabled]), select:not([disabled]), summary, [tabindex="0"]'
+        ) || [])].filter(el => el.getClientRects().length > 0);
+        const first = focusable[0], last = focusable[focusable.length-1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+      }
+    };
+    document.addEventListener("keydown",handleKey);
     return () => {
       document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown",handleKey);
+      opener?.focus({preventScroll:true});
     };
-  }, [selectedProfile]);
+  }, [selectedProfile,closeEvidence]);
 
   const openEvidenceConsole = useCallback(async (profile: StudentProfileRow) => {
+    const request = ++evidenceRequest.current;
     try {
       setSelectedProfile(profile);
+      setSelectedEvidence(null);
       setDrawerLoading(true);
       setDrawerError(null);
       const response = await fetch(`/api/admin/students/${profile.userId}?${academicPeriodQuery}`);
       const data = await response.json();
 
+      if (request !== evidenceRequest.current) return;
       if (!data.success) {
         setDrawerError(data.error || "לא הצלחנו לטעון את קונסולת הראיות.");
         return;
@@ -825,10 +868,11 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
       setInterventionDraft("");
       setGoalDraft("");
     } catch (fetchError) {
+      if (request !== evidenceRequest.current) return;
       console.error("Failed to open admin evidence console:", fetchError);
       setDrawerError("שגיאת רשת בטעינת קונסולת הראיות.");
     } finally {
-      setDrawerLoading(false);
+      if (request === evidenceRequest.current) setDrawerLoading(false);
     }
   }, [academicPeriodQuery]);
 
@@ -961,28 +1005,24 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
         icon: ShieldAlert,
         value: analytics?.needsReview ?? 0,
         title: "לטיפול מרצה",
-        description: "מקרים שדורשים החלטה או בדיקה ידנית",
       },
       {
         key: "missing_submissions" as OperationalFilter,
         icon: ListChecks,
         value: analytics?.missingSubmissions ?? 0,
         title: "חסרות הגשות",
-        description: "סטודנטים שכדאי ליצור איתם קשר",
       },
       {
         key: "stale_profile" as OperationalFilter,
         icon: Clock3,
         value: analytics?.staleProfiles ?? 0,
         title: "לא עדכני",
-        description: "פרופילים שמומלץ לחשב או לרענן",
       },
       {
         key: "no_evidence" as OperationalFilter,
         icon: Info,
         value: analytics?.noEvidence ?? 0,
         title: "אין ראיות",
-        description: "סטודנטים שצריך לאסוף עליהם אותות",
       },
     ],
     [analytics]
@@ -990,41 +1030,11 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
 
   return (
     <div className={studentStyles.studentProfilesContainer}>
-      <div className={studentStyles.analyticsSection}>
-        <div className={studentStyles.statCard}>
-          <Users className={studentStyles.statIcon} />
-          <div className={studentStyles.statNumber}>{analytics?.totalStudents ?? profiles.length}</div>
-          <div className={studentStyles.statLabel}>סטודנטים במחזור {academicPeriod.year}/{academicPeriod.semester}</div>
-        </div>
-        <div className={studentStyles.statCard}>
-          <ShieldAlert className={studentStyles.statIcon} />
-          <div className={studentStyles.statNumber}>{analytics?.needsReview ?? 0}</div>
-          <div className={studentStyles.statLabel}>דורשים סקירת מרצה</div>
-        </div>
-        <div className={studentStyles.statCard}>
-          <ListChecks className={studentStyles.statIcon} />
-          <div className={studentStyles.statNumber}>{analytics?.missingSubmissions ?? 0}</div>
-          <div className={studentStyles.statLabel}>עם הגשות חסרות</div>
-        </div>
-        <div className={studentStyles.statCard}>
-          <Clock3 className={studentStyles.statIcon} />
-          <div className={studentStyles.statNumber}>{analytics?.staleProfiles ?? 0}</div>
-          <div className={studentStyles.statLabel}>פרופילים לא עדכניים</div>
-        </div>
-        <div className={studentStyles.statCard}>
-          <TrendingUp className={studentStyles.statIcon} />
-          <div className={studentStyles.statNumber}>
-            {formatPercent(toFiniteNumber(analytics?.averageHomeworkCompletion))}
-          </div>
-          <div className={studentStyles.statLabel}>השלמת מטלות ממוצעת</div>
-        </div>
-      </div>
-
       <section className={studentStyles.lecturerFocusSection} aria-label="מעקב מרצה">
         <div className={studentStyles.focusHeader}>
           <div>
-            <h2>מעקב מרצה למחזור {academicPeriod.year}/{academicPeriod.semester}</h2>
-            <p>התחילו מהקבוצה הדחופה, פתחו פרופיל, וסמנו פעולה או מטרה בלי לחפש בתוך כל הראיות.</p>
+            <h2>מעקב למידה</h2>
+
           </div>
           <button
             type="button"
@@ -1039,7 +1049,7 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
             }}
           >
             <X size={16} />
-            נקה מיקוד
+            ניקוי סינון
           </button>
         </div>
         <div className={studentStyles.focusGrid}>
@@ -1049,6 +1059,7 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
             return (
               <button
                 key={card.key}
+                aria-pressed={isActive}
                 type="button"
                 className={`${studentStyles.focusCard} ${isActive ? studentStyles.focusCardActive : ""}`}
                 onClick={() => {
@@ -1057,9 +1068,9 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
                 }}
               >
                 <Icon size={18} />
-                <span className={studentStyles.focusValue}>{card.value}</span>
+                <span className={studentStyles.focusValue}>{analytics ? card.value : "—"}</span>
                 <span className={studentStyles.focusTitle}>{card.title}</span>
-                <span className={studentStyles.focusDescription}>{card.description}</span>
+
               </button>
             );
           })}
@@ -1067,21 +1078,17 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
       </section>
 
       <div className={studentStyles.filtersSection}>
-        <div className={studentStyles.filterContext}>
-          <Filter size={16} />
-          <span>מסננים את המחזור הפעיל {academicPeriod.year}/{academicPeriod.semester}</span>
-        </div>
         <div className={studentStyles.searchContainer}>
           <Search className={studentStyles.searchIcon} size={16} />
           <input
             value={searchTerm}
             onChange={(event) => setSearchTerm(event.target.value)}
-            placeholder="חיפוש לפי שם או אימייל..."
+            aria-label="חיפוש סטודנטים" placeholder="חיפוש לפי שם או אימייל"
             className={studentStyles.searchInput}
           />
         </div>
 
-        <select
+        <details className={studentStyles.moreFilters}><summary><Filter size={16}/> מסננים ומיון</summary><div>        <select aria-label="ציון ידע"
           value={selectedScore}
           onChange={(event) => setSelectedScore(event.target.value)}
           className={studentStyles.filterSelect}
@@ -1093,7 +1100,7 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
           <option value="struggling">מתקשה</option>
         </select>
 
-        <select
+        <select aria-label="רמת סיכון"
           value={selectedRisk}
           onChange={(event) => setSelectedRisk(event.target.value)}
           className={studentStyles.filterSelect}
@@ -1104,7 +1111,7 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
           <option value="high">גבוהה</option>
         </select>
 
-        <select
+        <select aria-label="מצב למידה"
           value={selectedOperationalFilter}
           onChange={(event) => setSelectedOperationalFilter(event.target.value as OperationalFilter)}
           className={studentStyles.filterSelect}
@@ -1118,7 +1125,7 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
           <option value="no_evidence">אין ראיות</option>
         </select>
 
-        <select
+        <select aria-label="נושא"
           value={selectedTopic}
           onChange={(event) => setSelectedTopic(event.target.value)}
           className={studentStyles.filterSelect}
@@ -1131,7 +1138,7 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
           ))}
         </select>
 
-        <select
+        <select aria-label="סדר הצגה"
           value={sortMode}
           onChange={(event) => setSortMode(event.target.value as SortMode)}
           className={studentStyles.filterSelect}
@@ -1143,11 +1150,12 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
           <option value="last_activity">מיון לפי פעילות אחרונה</option>
         </select>
 
+        </div></details>
         <button onClick={() => void fetchProfiles()} className={studentStyles.quickActionButton} disabled={loading}>
           <RefreshCw size={16} />
           <div className={studentStyles.buttonContent}>
             <div className={studentStyles.buttonTitle}>רענון</div>
-            <div className={studentStyles.buttonDescription}>טען רשימה מחדש</div>
+
           </div>
         </button>
 
@@ -1178,10 +1186,8 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
 
       <div className={studentStyles.tableSection}>
         <div className={studentStyles.tableHeader}>
-          <h3 className={studentStyles.tableTitle}>פרופילי סטודנטים למרצה</h3>
-          <p className={studentStyles.tableSubtitle}>
-            כל שורה מציגה החלטה מעשית: מצב, פעולה מומלצת, הגשות, ציון ועדכניות ראיות.
-          </p>
+          <h3 className={studentStyles.tableTitle}>רשימת סטודנטים</h3>
+
         </div>
 
         {loading ? (
@@ -1192,12 +1198,12 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
             <strong>
               {searchTerm || selectedOperationalFilter || selectedRisk || selectedScore || selectedTopic
                 ? "לא נמצאו סטודנטים שתואמים למסננים"
-                : `אין סטודנטים במחזור ${academicPeriod.year}/${academicPeriod.semester}`}
+                : `עדיין אין פרופילי למידה במחזור ${academicPeriod.year}/${academicPeriod.semester}`}
             </strong>
             <span>
               {selectedOperationalFilter
                 ? `מסנן פעיל: ${getOperationalFilterLabel(selectedOperationalFilter)}. אפשר לנקות מסננים או להריץ חישוב מחדש למחזור.`
-                : "אם זה לא צפוי, בדקו שיוך שנה/סמסטר במסך המשתמשים."}
+                : "בלשונית גישה לחשבון ניתן לבדוק את שיוך הסטודנט למחזור."}
             </span>
           </div>
         ) : (
@@ -1216,8 +1222,6 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
                 {profiles.map((profile) => {
                   const pedagogicalSummary = getPedagogicalSummary(profile);
                   const summary = profile.adminSummary;
-                  const weakTopicLabels = summary?.weakTopics.map((topic) => localizeTopicLabel(topic.label)) || [];
-                  const riskLevel = summary?.riskSummary.level ?? profile.riskFactors.riskLevel;
                   const priority = getProfilePriority(profile);
                   return (
                     <tr key={profile._id} className={studentStyles.tableRow}>
@@ -1241,18 +1245,6 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
                           <span className={`${studentStyles.priorityBadge} ${priority.className}`}>
                             {priority.label}
                           </span>
-                          <span className={studentStyles.priorityDetail}>{priority.detail}</span>
-                          <div className={studentStyles.inlineBadges}>
-                            <span className={`${studentStyles.scoreBadge} ${getKnowledgeScoreClass(profile.knowledgeScore)}`}>
-                              {formatKnowledgeScore(profile.knowledgeScore)}
-                            </span>
-                            <span className={`${studentStyles.riskBadge} ${getRiskClass(riskLevel)}`}>
-                              {formatRiskLevel(riskLevel)}
-                            </span>
-                            {summary?.flags.needsReview ? (
-                              <span className={studentStyles.reviewBadge}>דורש סקירה</span>
-                            ) : null}
-                          </div>
                         </div>
                       </td>
                       <td className={studentStyles.tableCell}>
@@ -1260,11 +1252,6 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
                           <div className={studentStyles.recommendedAction}>
                             <Target size={14} />
                             <span>{summary?.recommendedAction || pedagogicalSummary.detail}</span>
-                          </div>
-                          <div className={studentStyles.summaryDetail}>
-                            {weakTopicLabels.length > 0
-                              ? `נושאים חלשים: ${weakTopicLabels.join(", ")}`
-                              : summary?.riskSummary.reason || pedagogicalSummary.headline}
                           </div>
                         </div>
                       </td>
@@ -1278,41 +1265,19 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
                             <span>ממוצע</span>
                             <strong>{formatScoreSummary(summary, profile.averageGrade)}</strong>
                           </div>
-                          <div className={studentStyles.compactMetric}>
-                            <span>חסרות</span>
-                            <strong>{summary?.homeworkCompletion.missing ?? "אין נתון"}</strong>
-                          </div>
-                          <div className={studentStyles.compactMetric}>
-                            <span>ראיות</span>
-                            <strong>{summary ? summary.evidenceCounts.sourceTypes : "אין נתון"}</strong>
-                          </div>
-                          <div className={studentStyles.compactMetricWide}>
-                            <span className={`${studentStyles.metaPill} ${getFreshnessClass(summary?.freshnessStatus)}`}>
-                              {formatFreshnessLabel(summary?.freshnessStatus || "unknown")}
-                            </span>
-                            <small>חושב {formatCompactDate(summary?.lastCalculated)} · {formatScoreSource(summary)}</small>
-                          </div>
                         </div>
                       </td>
                       <td className={studentStyles.tableCell}>
                         <div className={studentStyles.actionsStack}>
                           <button
                             className={studentStyles.rowActionButton}
-                            onClick={() => void openEvidenceConsole(profile)}
+                            onClick={event => { openerRef.current = event.currentTarget; void openEvidenceConsole(profile); }}
                             title="פתח פרופיל סטודנט"
                           >
                             <Eye size={16} />
-                            פרופיל
+                            פתיחת פרופיל
                           </button>
-                          <button
-                            className={studentStyles.rowActionButton}
-                            onClick={() => void handleAnalyzeIssues(profile)}
-                            title="הרץ ניתוח ראיות"
-                            disabled={actionLoading === `analyze:${profile.userId}`}
-                          >
-                            {actionLoading === `analyze:${profile.userId}` ? <RefreshCw size={16} /> : <AlertTriangle size={16} />}
-                            נתח
-                          </button>
+
                         </div>
                       </td>
                     </tr>
@@ -1347,29 +1312,23 @@ export default function StudentProfiles({ onClose }: StudentProfilesProps) {
       {selectedProfile && isMounted
         ? createPortal(
             <div
+              data-lecturer-theme
               className={studentStyles.drawerOverlay}
-              onClick={() => {
-                setSelectedProfile(null);
-                setSelectedEvidence(null);
-                setDrawerError(null);
-              }}
+              onClick={closeEvidence}
             >
               <aside
+                ref={drawerRef} role="dialog" aria-modal="true" aria-label={selectedProfile.name}
                 className={studentStyles.evidenceDrawer}
                 onClick={(event) => event.stopPropagation()}
               >
             <div className={studentStyles.drawerHeader}>
               <div>
-                <h3 className={studentStyles.drawerTitle}>פרופיל סטודנט: {selectedProfile.name}</h3>
+                <h3 className={studentStyles.drawerTitle}>{selectedProfile.name}</h3>
                 <p className={studentStyles.drawerSubtitle}>{selectedProfile.email}</p>
               </div>
               <button
                 className={studentStyles.drawerCloseButton}
-                onClick={() => {
-                  setSelectedProfile(null);
-                  setSelectedEvidence(null);
-                  setDrawerError(null);
-                }}
+                onClick={closeEvidence}
                 aria-label="סגור"
               >
                 <X size={18} />

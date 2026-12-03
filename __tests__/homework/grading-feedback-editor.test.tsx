@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { GradeOutputEvidence } from "@/app/homework/builder/[setId]/grade/GradeOutputEvidence";
 import GradeAnswerEditor from "@/app/homework/builder/[setId]/grade/GradeAnswerEditor";
 import type { Feedback, Question, SqlAnswer } from "@/app/homework/types";
 
@@ -91,4 +92,20 @@ it("hides copied full-credit model praise when an instructor lowers a 12-point w
   expect(screen.queryByText("Original model feedback")).not.toBeInTheDocument();
   expect(screen.getByText("Award after instructor edit").nextElementSibling).toHaveTextContent("9 / 12");
   expect(screen.queryByText("Partial-credit deduction")).not.toBeInTheDocument();
+});
+
+it("shows saved output and expected schema directly, distinguishing missing, empty, partial and stale output", () => {
+  const q = {expectedResultSchema:[{column:"city",type:"TEXT"}],expectedOutputDescription:"Alphabetical city names"} as Question;
+  const view = render(<GradeOutputEvidence question={q}/>);
+  expect(screen.getByText("No saved output")).toBeVisible();
+  expect(screen.getByText("Alphabetical city names")).toBeVisible();
+  expect(screen.getByText("city")).toBeVisible();
+  const result = {columns:["city"], rows:[], executionMs:1, truncated:false};
+  view.rerender(<GradeOutputEvidence question={q} answer={{sql:"SELECT 2", resultPreview:result}}/>);
+  expect(screen.getByText("0 saved rows")).toBeVisible();
+  expect(screen.queryByText(/earlier version/)).toBeNull();
+  view.rerender(<GradeOutputEvidence question={q} answer={{sql:"SELECT 2",lastExecutedSql:"SELECT 1",resultPreview:{...result,rows:[{city:"Haifa"}],truncated:true}}}/>);
+  expect(screen.getByText("Haifa")).toBeVisible();
+  expect(screen.getByText(/1 saved row.*truncated/)).toBeVisible();
+  expect(screen.getByText(/earlier version/)).toBeVisible();
 });

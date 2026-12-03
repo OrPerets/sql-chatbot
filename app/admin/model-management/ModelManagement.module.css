@@ -329,7 +329,7 @@
 }
 
 .primaryButton {
-  background: #1677d2;
+  background: var(--michael-action-gradient);
   color: #ffffff;
 }
 
@@ -365,7 +365,7 @@
 }
 
 .testButtons button {
-  background: #1d7ed1;
+  background: var(--michael-action-gradient);
   color: #ffffff;
 }
 
