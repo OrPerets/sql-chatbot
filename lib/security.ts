@@ -1,3 +1,4 @@
+import { hashPassword, verifyPassword } from './password-credentials'
 import crypto from 'crypto'
 import { connectToDatabase, executeWithRetry, COLLECTIONS } from './database'
 
@@ -123,15 +124,11 @@ export class SecurityService {
   }
 
   async hashPassword(password: string): Promise<string> {
-    const salt = crypto.randomBytes(16).toString('hex')
-    const hash = crypto.pbkdf2Sync(password, salt, 10000, 64, 'sha512').toString('hex')
-    return `${salt}:${hash}`
+    return hashPassword(password)
   }
 
   async verifyPassword(password: string, hashedPassword: string): Promise<boolean> {
-    const [salt, hash] = hashedPassword.split(':')
-    const verifyHash = crypto.pbkdf2Sync(password, salt, 10000, 64, 'sha512').toString('hex')
-    return hash === verifyHash
+    return verifyPassword(password, hashedPassword)
   }
 
   async validateEmail(email: string): Promise<boolean> {
@@ -218,8 +215,7 @@ export async function withSecurity(
           userAgent,
           details: {
             method: request.method,
-            url: request.url,
-            headers: Object.fromEntries(request.headers.entries())
+            path: new URL(request.url).pathname
           },
           severity: 'low'
         })
@@ -259,8 +255,8 @@ export async function withSecurity(
         ip,
         userAgent,
         details: {
-          error: error instanceof Error ? error.message : 'Unknown error',
-          stack: error instanceof Error ? error.stack : undefined
+          method: request.method,
+          path: new URL(request.url).pathname
         },
         severity: 'medium'
       })

@@ -46,6 +46,8 @@ export interface Question {
   isTemplate?: boolean;
   templateId?: string;
   variables?: any[]; // VariableValue[] for instantiated questions
+  parameterMode?: QuestionParameterMode;
+  parameters?: QuestionParameterDefinition[];
 }
 
 export interface HomeworkSet {
@@ -124,6 +126,7 @@ export interface SqlAnswer {
   sql: string;
   expression?: string;
   resultPreview?: SqlResult;
+  lastExecutedSql?: string;
   feedback?: Feedback;
   lastExecutedAt?: string;
   executionCount?: number;
@@ -135,7 +138,33 @@ export interface StudentTableData {
   assignedAt: string; // Timestamp when data was assigned
 }
 
+export type ManualFeedback = Pick<Partial<Feedback>, "score" | "instructorNotes" | "instructorNotesSource">;
+
+export interface ReleasedFeedback {
+  score: number;
+  questions: Array<{ id: string; prompt: string; maxPoints?: number; score: number; note: string }>;
+}
+
+export interface GradingDraft {
+  suggestedScore?: number;
+  suggestions?: Record<string, Feedback>;
+  attemptNumber: number;
+  feedback: Record<string, ManualFeedback>;
+}
+
+export interface GradeReviewUpdate {
+  action: "draft" | "finalize";
+  releaseId?: string;
+  previewDigest?: string;
+  expectedUpdatedAt: string | null;
+  expectedStatus: "submitted" | "graded";
+  attemptNumber: number;
+  feedback: Record<string, ManualFeedback>;
+}
+
 export interface Submission {
+  /** Included only in an authorized instructor review response. */
+  gradingDraft?: GradingDraft;
   id: string;
   homeworkSetId: string;
   studentId: string;
@@ -145,6 +174,8 @@ export interface Submission {
   status: "in_progress" | "submitted" | "graded";
   submittedAt?: string;
   gradedAt?: string;
+  releasedAt?: string;
+  releasedFeedback?: ReleasedFeedback;
   createdAt?: string;
   updatedAt?: string;
   studentTableData?: Record<string, any[]>; // Key: table name, Value: array of row data
@@ -157,6 +188,8 @@ export interface Submission {
 }
 
 export interface SubmissionSummary {
+  releasedAt?: string;
+  hasGradingDraft?: boolean;
   id: string;
   studentId: string;
   studentEmail?: string;
@@ -199,6 +232,11 @@ export interface AnalyticsEvent {
     | "runner.execute_sql"
     | "runner.save_draft"
     | "runner.submit"
+    | "runner.personalization_shown"
+    | "runner.personalization_accepted"
+    | "runner.personalization_feedback"
+    | "runner.personalized_quiz_started"
+    | "runner.personalized_quiz_completed"
     | "builder.grade_update"
     | "builder.publish_grades"
     | "builder.preview_execute";
@@ -220,6 +258,7 @@ export interface QuestionAnalyticsStats {
 }
 
 export interface PublishGradesResult {
+  finalizedCount?: number;
   updated: number;
   submissions: Submission[];
   message: string;
@@ -308,6 +347,14 @@ export interface VariableDefinition {
   constraints?: VariableConstraints;
   defaultValue?: any;
   required?: boolean;
+}
+
+export type QuestionParameterMode = "static" | "parameterized";
+
+export type QuestionParameterSourceField = "prompt" | "instructions" | "starterSql";
+
+export interface QuestionParameterDefinition extends VariableDefinition {
+  sourceFields: QuestionParameterSourceField[];
 }
 
 export interface VariableValue {

@@ -6,7 +6,7 @@ interface User {
   email: string;
   name: string;
   firstName: string;
-  semester?: string | null;
+  semester?: number | string | null;
   classId: number;
   coins: number;
 }
@@ -33,7 +33,7 @@ const UsersList: React.FC<UsersListProps> = ({
     ((user.firstName?.toLowerCase().includes(searchTerm.toLowerCase()) ?? false) ||
     (user.email?.toLowerCase().includes(searchTerm.toLowerCase()) ?? false) ||
     (user.name?.toLowerCase().includes(searchTerm.toLowerCase()) ?? false) ||
-    (user.semester?.toLowerCase().includes(searchTerm.toLowerCase()) ?? false))
+    String(user.semester ?? '').toLowerCase().includes(searchTerm.toLowerCase()))
   );
 
   return (

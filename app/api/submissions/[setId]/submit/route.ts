@@ -1,3 +1,5 @@
+import { GradeReviewError } from "@/lib/grading-review";
+import { submissionStudentId } from "@/lib/grading-access";
 import { NextResponse } from "next/server";
 import { submitSubmission, getSubmissionForStudent } from "@/lib/submissions";
 import { getHomeworkSetById } from "@/lib/homework";
@@ -6,6 +8,10 @@ import { sendEmail } from "@/app/utils/email-service";
 import { getRenderedQuestionsForStudent } from "@/lib/student-questions";
 import { generateSubmissionPdf } from "@/lib/submission-pdf";
 import { getHomeworkAvailabilityInfo, isHomeworkAccessible } from "@/lib/deadline-utils";
+import {
+  getHomeworkAccessOverride,
+  toStrictPersonalAccessWindow,
+} from "@/lib/homework-access-overrides";
 
 interface RouteParams {
   params: Promise<{ setId: string }>;
@@ -40,7 +46,8 @@ export async function POST(request: Request, { params }: RouteParams) {
       aiCommitment = body.aiCommitment;
     }
 
-    const finalStudentIdValue = finalStudentId ?? "student-demo";
+    const finalStudentIdValue = await submissionStudentId(request, finalStudentId);
+    if (finalStudentIdValue instanceof Response) return finalStudentIdValue;
     const commitmentPayload = aiCommitment
       ? {
           ...aiCommitment,
@@ -69,8 +76,10 @@ export async function POST(request: Request, { params }: RouteParams) {
     }
 
     // Check if homework is still accessible
-    const availability = getHomeworkAvailabilityInfo(homeworkSet, userEmail);
-    if (!isHomeworkAccessible(homeworkSet, userEmail)) {
+    const accessOverride = await getHomeworkAccessOverride(setId, userEmail);
+    const overrideWindow = toStrictPersonalAccessWindow(accessOverride);
+    const availability = getHomeworkAvailabilityInfo(homeworkSet, userEmail, undefined, overrideWindow);
+    if (!isHomeworkAccessible(homeworkSet, userEmail, undefined, overrideWindow)) {
       return NextResponse.json(
         { 
           error: availability.availabilityMessage,
@@ -199,6 +208,7 @@ export async function POST(request: Request, { params }: RouteParams) {
 
     return NextResponse.json(submission);
   } catch (error) {
+    if (error instanceof GradeReviewError) return NextResponse.json({ error: error.message }, { status: error.status });
     console.error('Error submitting homework:', error);
     return NextResponse.json(
       { error: 'Failed to submit homework' },

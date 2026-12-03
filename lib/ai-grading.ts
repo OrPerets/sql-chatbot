@@ -1,4 +1,5 @@
 import OpenAI from 'openai'
+import { getModelForRole } from '@/lib/openai/model-registry'
 import { michaelGradingComment } from './grading-feedback'
 import { adjustedScore, calculateHomeworkOneAdjustment } from './homework-one-adjustment'
 import type { FeedbackEntry, FeedbackScoreAdjustment, Question } from '@/app/homework/types'
@@ -14,7 +15,7 @@ export interface AIGradingInput {
   gradingPolicy?: Question['gradingPolicy']
   questionPrompt: string
   questionInstructions: string
-  referenceSql: string | undefined  // starterSql field contains the reference solution
+  referenceSql: string | undefined
   answerType?: 'sql' | 'relational_algebra'
   expectedSchema: Array<{ column: string; type: string }>
   maxPoints: number
@@ -24,6 +25,8 @@ export interface AIGradingInput {
     columns: string[]
     rows: Array<Record<string, unknown>>
   } | undefined
+  homeworkType?: 'sql' | 'relational_algebra'
+  studentExpression?: string
 }
 
 export interface AIGradingResult {
@@ -94,7 +97,9 @@ function percentage(value: unknown, field: string): number {
 /**
  * Returns a complete suggestion or throws so a caller can keep the submission pending.
  */
-export async function evaluateAnswer(input: AIGradingInput): Promise<AIGradingResult> {
+export async function evaluateAnswer(answer: AIGradingInput): Promise<AIGradingResult> {
+  const answerType = answer.answerType ?? answer.homeworkType ?? 'sql'
+  const input = { ...answer, answerType }
   if (input.gradingPolicy !== 'hw1-2026-11-24-weighted') return evaluateOriginalAnswer(input)
   const original = await evaluateOriginalAnswer({ ...input, maxPoints: 10 })
   const scoreAdjustment = calculateHomeworkOneAdjustment(original.score, input.maxPoints)
@@ -113,9 +118,9 @@ async function evaluateOriginalAnswer(input: AIGradingInput): Promise<AIGradingR
     ...(rubric ? { correctnessPoints: points, stylePoints: points } : { score: points })
   }
   const response = await openai.chat.completions.create({
-    model: input.gradingProfile ? 'gpt-4.1-2025-04-14' : 'gpt-4o-mini',
+    model: input.gradingProfile ? 'gpt-4.1-2025-04-14' : getModelForRole('aiGrading'),
     temperature: 0,
-    max_tokens: 600,
+    max_completion_tokens: 600,
     messages: [
       { role: 'system', content: input.answerType === 'relational_algebra' ? buildRelationalAlgebraSystemPrompt() : buildSqlSystemPrompt() },
       { role: 'user', content: buildEvaluationPrompt(input, rubric) }
@@ -308,7 +313,7 @@ export async function generateSolution(input: AISolutionInput): Promise<AISoluti
   
   try {
     const response = await openai.chat.completions.create({
-      model: 'gpt-4o-mini',
+      model: getModelForRole('aiGrading'),
       messages: [
         {
           role: 'system',

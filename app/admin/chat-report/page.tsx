@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Download, BarChart3, Users, MessageSquare, TrendingUp, FileText } from 'lucide-react';
-import AdminLayout from '@/app/components/admin/AdminLayout';
+import AdminShell, { useAdminShell } from '@/app/components/admin/AdminShell';
 import styles from './page.module.css';
 
 interface WeeklyChatReport {
@@ -53,6 +53,7 @@ interface WeeklyChatReport {
 
 const ChatReportPage: React.FC = () => {
   const router = useRouter();
+  const { academicPeriodQuery } = useAdminShell();
   const [report, setReport] = useState<WeeklyChatReport | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +65,7 @@ const ChatReportPage: React.FC = () => {
     setError(null);
     try {
       const response = await fetch(
-        `/api/admin/chat-report?days=${days}&format=json&includeDetails=${includeDetails}`
+        `/api/admin/chat-report?days=${days}&format=json&includeDetails=${includeDetails}&${academicPeriodQuery}`
       );
       if (!response.ok) {
         throw new Error('Failed to fetch report');
@@ -81,7 +82,7 @@ const ChatReportPage: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [days, includeDetails]);
+  }, [days, includeDetails, academicPeriodQuery]);
 
   useEffect(() => {
     fetchReport();
@@ -111,12 +112,7 @@ const ChatReportPage: React.FC = () => {
   };
 
   return (
-    <AdminLayout
-      activeTab="reports"
-      onTabChange={() => {}}
-      currentUser={null}
-      onLogout={() => {}}
-    >
+    <>
       <div className={styles.container}>
         <div className={styles.header}>
           <button 
@@ -356,8 +352,8 @@ const ChatReportPage: React.FC = () => {
           </div>
         )}
       </div>
-    </AdminLayout>
+    </>
   );
 };
 
-export default ChatReportPage;
+export default function ChatReport() { return <AdminShell><ChatReportPage/></AdminShell>; }

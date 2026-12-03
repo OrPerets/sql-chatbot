@@ -1,3 +1,6 @@
+import { gradingCohort } from "@/lib/grading-cohort";
+import { GradeReviewError } from "@/lib/grading-review";
+import { gradingAccessError, submissionStudentId } from "@/lib/grading-access";
 import { NextResponse } from "next/server";
 import {
   getSubmissionForStudent,
@@ -20,16 +23,22 @@ export async function GET(request: Request, { params }: RouteParams) {
     const include = searchParams.get("include");
 
     if (role === "builder") {
+      const denied = await gradingAccessError(request);
+      if (denied) return denied;
+      const cohort = await gradingCohort(request, setId);
+      if (cohort instanceof Response) return cohort;
+
       if (include === "details") {
-        const submissions = await getSubmissionsByHomeworkSet(setId);
+        const submissions = await getSubmissionsByHomeworkSet(setId, searchParams.get("review") === "1", cohort);
         return NextResponse.json(submissions);
       }
 
-      const summaries = await getSubmissionSummaries(setId);
+      const summaries = await getSubmissionSummaries(setId, cohort);
       return NextResponse.json(summaries);
     }
 
-    const studentId = searchParams.get("studentId") ?? "student-demo";
+    const studentId = await submissionStudentId(request, searchParams.get("studentId"));
+    if (studentId instanceof Response) return studentId;
     let submission = await getSubmissionForStudent(setId, studentId);
     
     // If no submission exists, create a new one
@@ -54,11 +63,13 @@ export async function POST(request: Request, { params }: RouteParams) {
   try {
     const { setId } = await params;
     const body = await request.json();
-    const { action, studentId, ...payload } = body;
+    const { action, studentId: requested, ...payload } = body;
+    const studentId = await submissionStudentId(request, requested);
+    if (studentId instanceof Response) return studentId;
 
     if (action === 'save_draft') {
       const submissionData: SaveSubmissionDraftPayload = {
-        studentId: studentId || "student-demo",
+        studentId,
         ...payload,
       };
       const submission = await saveSubmissionDraft(setId, submissionData);
@@ -66,7 +77,7 @@ export async function POST(request: Request, { params }: RouteParams) {
     }
 
     if (action === 'submit') {
-      const submission = await submitSubmission(setId, studentId || "student-demo");
+      const submission = await submitSubmission(setId, studentId);
       if (!submission) {
         return NextResponse.json({ message: "Submission not found" }, { status: 404 });
       }
@@ -75,6 +86,7 @@ export async function POST(request: Request, { params }: RouteParams) {
 
     return NextResponse.json({ error: "Invalid action" }, { status: 400 });
   } catch (error) {
+    if (error instanceof GradeReviewError) return NextResponse.json({ error: error.message }, { status: error.status });
     console.error('Error processing submission:', error);
     return NextResponse.json(
       { error: 'Failed to process submission' },

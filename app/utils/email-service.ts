@@ -24,9 +24,7 @@ function getTransporter() {
       user: cleanUser,
       pass: cleanPass,
     },
-    tls: {
-      rejectUnauthorized: false // Allow self-signed certificates
-    },
+    requireTLS: port !== 465,
     // Force IPv4 if hostname resolution causes IPv6 issues
     connectionTimeout: 10000,
     greetingTimeout: 10000,
@@ -71,7 +69,7 @@ export async function sendEmail({ to, subject, text, html, attachments }: EmailC
     console.log('Email sent successfully:', info.messageId);
     return true;
   } catch (error) {
-    console.error('Error sending email:', error);
+    console.error('Email delivery failed');
     console.error('SMTP configuration:', {
       host: process.env.SMTP_HOST,
       port: process.env.SMTP_PORT,
@@ -87,7 +85,7 @@ export function generateActionEmail(userEmail: string, userName: string, actions
   let actionDescriptions = actions.map(action => {
     switch (action.type) {
       case 'reset_password':
-        return 'Your password has been reset to "shenkar"';
+        return 'A personal password setup link was requested for your account';
       case 'add_balance':
         return `${action.amount} tokens have been added to your balance`;
       case 'reduce_balance':

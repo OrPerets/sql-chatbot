@@ -1,3 +1,4 @@
+import { gradingAccessError } from "@/lib/grading-access";
 import { NextRequest, NextResponse } from 'next/server';
 import { getSubmissionsService } from '@/lib/submissions';
 
@@ -8,9 +9,12 @@ import { getSubmissionsService } from '@/lib/submissions';
  * This is used by instructors during grading to see what data the student worked with
  */
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ submissionId: string }> }
 ) {
+  const denied = await gradingAccessError(request);
+  if (denied) return denied;
+
   try {
     const params = await context.params
     const submissionId = params.submissionId;

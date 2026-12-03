@@ -8,10 +8,8 @@ Create a `.env.local` file in the project root with the following variables:
 
 ```bash
 # Database Configuration
-DB_USERNAME=sql-admin
-DB_PASSWORD=SMff5PqhhoVbX6z7
 DB_NAME=experiment
-MONGODB_URI=mongodb+srv://sql-admin:SMff5PqhhoVbX6z7@sqlmentor.ydqmecv.mongodb.net/?retryWrites=true&w=majority&appName=SQLMentor
+MONGODB_URI=mongodb://127.0.0.1:27017
 
 # OpenAI Configuration (if needed)
 OPENAI_API_KEY=your_openai_api_key_here

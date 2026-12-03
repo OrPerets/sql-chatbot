@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { useHomeworkLocale } from "@/app/homework/context/HomeworkLocaleProvider";
+import { ReleasedFeedbackCard } from "@/app/homework/components/ReleasedFeedbackCard";
 import type { Question, Submission, SubmissionSummary } from "@/app/homework/types";
 import { hasAnswerText } from "@/app/homework/utils/answers";
 import GradeAnswerEditor from "./GradeAnswerEditor";
@@ -33,29 +34,44 @@ function StudentIdentity({ summary, fallback }: { summary?: SubmissionSummary; f
   </div>;
 }
 
-export function StudentDetail({ submission, summary, order, total, ...props }: Props & {
+export function StudentDetail({ submission, summary, order, total, remaining, onFinalize, onNavigate, onReviewAnswer, ...props }: Props & {
   submission: Submission; summary?: SubmissionSummary; order: string[]; total: number;
+  initialQuestion?: string; remaining: number; onFinalize: () => void; onNavigate: (change: () => void) => void; onReviewAnswer: (id: string) => void;
 }) {
-  const { direction, t, formatNumber } = useHomeworkLocale();
+  const { direction, t, formatNumber, formatDateTime } = useHomeworkLocale();
   const he = direction === "rtl";
-  const [chosen, setChosen] = useState<string>();
+  const [chosen, setChosen] = useState<string | undefined>(props.initialQuestion);
   const ids = [...new Set([...order, ...Object.keys(submission.answers)])];
   const id = chosen && ids.includes(chosen) ? chosen : ids[0];
   const question = id ? props.getQuestion(id, submission.studentId) : undefined;
   const answer = submission.answers[id];
   const draft = props.draft[id];
   const hasEdits = Object.keys(props.draft).length > 0;
-  const totalScore = hasEdits
-    ? Object.entries(submission.answers).reduce((sum, [key, ans]) => sum + (props.draft[key]?.score ?? ans.feedback?.score ?? 0), 0)
+  const hasReview = hasEdits || Boolean(submission.gradingDraft);
+  const totalScore = hasReview
+    ? Object.entries(submission.answers).reduce((sum, [key, ans]) => sum + ((props.draft[key]?.scoreEdited ? props.draft[key].score : ans.feedback?.score) ?? 0), 0)
     : submission.status === "graded" ? submission.overallScore : undefined;
   const submittedCount = ids.filter(key => hasAnswerText(submission.answers[key])).length;
   return <div className={ui.work}>
     <header className={ui.top}>
       <div className={ui.headMeta}>{t("builder.grade.submission.attempt", { number: submission.attemptNumber })}<span>·</span>{t(submission.status === "in_progress" ? "builder.grade.status.inProgress" : `builder.grade.status.${submission.status}`)}</div>
+      <div className={ui.meta}>{submission.status === "graded"
+        ? submission.releasedAt ? (he ? "פורסם · " : "Released · ") + formatDateTime(submission.releasedAt)
+          : (he ? "ציון קודם · מועד הפרסום לא תועד" : "Historical grade · release date unrecorded")
+        : hasReview ? (he ? "טיוטת בדיקה פרטית" : "Private review draft") : ""}</div>
       <div className={ui.headMain}><StudentIdentity summary={summary} fallback={submission.studentId}/>
-        <div className={ui.total}><span>{hasEdits ? (he ? "ציון לאחר השינויים" : "Score after edits") : (he ? "ציון להגשה" : "Submission score")}</span><strong dir="ltr">{totalScore == null ? "—" : formatNumber(totalScore)}{totalScore != null && <small> / {formatNumber(total)}</small>}</strong></div>
+        <div className={ui.total}><span>{hasReview ? (he ? "סכום בטיוטת הבדיקה" : "Draft score") : (he ? "ציון להגשה" : "Submission score")}</span><strong dir="ltr">{totalScore == null ? "—" : formatNumber(totalScore)}{totalScore != null && <small> / {formatNumber(total)}</small>}</strong></div>
       </div>
+      {submission.status !== "in_progress" && <div className={ui.editorActions}>
+        <span role="status">{he ? (remaining === 1 ? "נותרה תשובה אחת לבדיקה" : `נותרו ${remaining} תשובות לבדיקה`) : `${remaining} ${remaining === 1 ? "answer" : "answers"} left to review`}</span>
+        <button type="button" className={ui.primary} disabled={props.saving || remaining > 0 || (!hasReview && submission.status === "graded")} onClick={onFinalize}>
+          {he ? "תצוגת משוב לפני פרסום" : "Preview feedback"}
+        </button>
+      </div>}
     </header>
+    {submission.releasedFeedback && submission.releasedAt && <details className={ui.disclosure}>
+      <summary>{he ? "המשוב שפורסם לסטודנט" : "Released student feedback"}</summary><ReleasedFeedbackCard report={submission.releasedFeedback} />
+    </details>}
     <div className={ui.answerNavigation}>
       <div className={ui.navHead}><h3>{he ? "שאלות בהגשה" : "Submission questions"}</h3><span>{he ? `נענו ${submittedCount} מתוך ${ids.length}` : `${submittedCount} of ${ids.length} answered`}</span></div>
       <nav className={ui.questionNumbers} aria-label={he ? "בחירת שאלה לבדיקה" : "Choose a question to review"}>
@@ -63,30 +79,38 @@ export function StudentDetail({ submission, summary, order, total, ...props }: P
           const label = props.getQuestion(qid, submission.studentId)?.prompt || (he ? `שאלה ${i + 1}` : `Question ${i + 1}`);
           const empty = !hasAnswerText(submission.answers[qid]);
           const name = empty ? `${label} · ${t("builder.grade.noResponse")}` : label;
-          return <button key={qid} type="button" aria-pressed={id === qid} title={name} aria-label={name} data-empty={empty} onClick={() => setChosen(qid)}>{i + 1}</button>;
+          return <button key={qid} type="button" aria-pressed={id === qid} title={name} aria-label={name} data-empty={empty} onClick={() => onNavigate(() => setChosen(qid))}>{i + 1}</button>;
         })}
       </nav>
     </div>
     {id && <GradeAnswerEditor key={id} question={question} title={question?.prompt || (he ? `שאלה ${ids.indexOf(id)+1}` : `Question ${ids.indexOf(id)+1}`)}
-      answer={answer} algebra={props.algebra} score={draft?.score ?? answer?.feedback?.score ?? 0} notes={draft?.instructorNotes ?? answer?.feedback?.instructorNotes ?? ""}
-      notesSource={draft?.instructorNotesSource}
+      answer={answer} algebra={props.algebra} score={(draft?.scoreEdited ? draft.score : answer?.feedback?.score) ?? 0} notes={(draft?.notesEdited ? draft.instructorNotes : answer?.feedback?.instructorNotes) ?? ""}
+      notesSource={draft?.notesEdited ? draft.instructorNotesSource : answer?.feedback?.instructorNotesSource}
       readOnly={submission.status === "in_progress"} saveStatus={props.saveStatus} suggested={draft?.aiSuggested} onChange={update => props.onChange(id, update)} bank={props.bank(id)}
-      actions={<button type="button" className={ui.primary} onClick={props.onSave} disabled={props.saving || (!hasEdits && submission.status === "graded")}>{t(props.saving ? "builder.grade.submission.saving" : "builder.grade.submission.save")}</button>} />}
+      actions={<>
+        <button type="button" className={ui.secondary} onClick={props.onSave} disabled={props.saving || !hasEdits}>
+          {he ? "שמירת טיוטה" : "Save draft"}
+        </button>
+        {hasAnswerText(answer) && submission.status === "submitted" && <button type="button" className={ui.primary} disabled={props.saving} onClick={() => onReviewAnswer(id)}>
+          {he ? "אישור בדיקת התשובה" : "Mark answer reviewed"}
+        </button>}
+      </>} />}
   </div>;
 }
 
-export function QuestionDetail({ question, submissions, summaries, selected, toggle, toggleAll, onBulkScore, onBulkNotes, onPreset, onDone, savingId, focusedId, onFocusStudent, bulkCount, ...props }: Props & {
-  question: Question; submissions: Submission[]; summaries: Map<string, SubmissionSummary>; selected: Set<string>;
+export function QuestionDetail({ question, answerId, submissions, summaries, selected, toggle, toggleAll, onBulkScore, onBulkNotes, onPreset, onDone, savingId, focusedId, onFocusStudent, openSubmission, bulkCount, ...props }: Props & {
+  question: Question; answerId: (submission: Submission) => string; submissions: Submission[]; summaries: Map<string, SubmissionSummary>; selected: Set<string>;
   toggle: (id: string) => void; toggleAll: () => void;
   onBulkScore: (score: number) => void; onBulkNotes: (notes: string) => void; onPreset: (percent: number) => void;
   onDone: (id: string) => void; savingId: string | null;
+  openSubmission: (id: string) => void;
   focusedId?: string; onFocusStudent: (id: string) => void; bulkCount: number;
 }) {
   const { direction, t } = useHomeworkLocale();
   const he = direction === "rtl";
   const index = Math.max(0, submissions.findIndex(s => s.id === focusedId));
   const current = submissions[index];
-  const answer = current?.answers[question.id];
+  const answer = current?.answers[answerId(current)];
   const draft = current && props.draft[current.id];
   const personalQuestion = current && props.getQuestion(question.id, current.studentId);
   const name = (s: Submission) => {
@@ -112,7 +136,7 @@ export function QuestionDetail({ question, submissions, summaries, selected, tog
           <summary>{he ? "בחירה ועריכה קבוצתית" : "Select and edit multiple answers"}{selected.size > 0 && <small>{he ? `${selected.size} נבחרו` : `${selected.size} selected`}</small>}</summary>
           <div className={ui.bulkBody}>
             <div className={ui.bulkActions}><button type="button" className={ui.secondary} onClick={toggleAll}>{t(selected.size === submissions.length ? "builder.grade.question.deselectAll" : "builder.grade.question.selectAll")}</button>
-              <button type="button" className={ui.secondary} onClick={props.onSave} disabled={props.saving || bulkCount === 0}>{props.saving ? t("builder.grade.submission.saving") : he ? `שמירת שינויים (${bulkCount})` : `Save changes (${bulkCount})`}</button></div>
+              <button type="button" className={ui.secondary} onClick={props.onSave} disabled={props.saving || bulkCount === 0}>{props.saving ? t("builder.grade.submission.saving") : he ? `שמירת טיוטות (${bulkCount})` : `Save drafts (${bulkCount})`}</button></div>
             <div className={ui.checkList}>{submissions.map(s => <label key={s.id}><input type="checkbox" checked={selected.has(s.id)} onChange={() => toggle(s.id)}/><bdi>{name(s)}</bdi></label>)}</div>
             {selected.size > 0 && <div className={ui.bulkFields}>
               <label>{t("builder.grade.question.bulkScore")}<input type="number" min={0} max={question.points} step="any" onChange={e => onBulkScore(Number(e.target.value))}/></label>
@@ -122,13 +146,13 @@ export function QuestionDetail({ question, submissions, summaries, selected, tog
           </div>
         </details>
       </div>
-      <div className={ui.questionIdentity}><StudentIdentity summary={summaries.get(current.id)} fallback={current.studentId}/><span className={ui.count}>{t(current.status === "in_progress" ? "builder.grade.status.inProgress" : `builder.grade.status.${current.status}`)}</span></div>
+      <div className={ui.questionIdentity}><StudentIdentity summary={summaries.get(current.id)} fallback={current.studentId}/><button type="button" className={ui.secondary} onClick={() => openSubmission(current.id)}>{he ? "פתיחת בדיקת ההגשה" : "Open submission review"}</button></div>
       <GradeAnswerEditor key={current.id} title={he ? "נוסח השאלה להגשה זו" : "Question for this submission"} question={personalQuestion ?? question} answer={answer} algebra={props.algebra}
-        score={draft?.score ?? answer?.feedback?.score ?? 0} notes={draft?.instructorNotes ?? answer?.feedback?.instructorNotes ?? ""}
-        notesSource={draft?.instructorNotesSource}
+        score={(draft?.scoreEdited ? draft.score : answer?.feedback?.score) ?? 0} notes={(draft?.notesEdited ? draft.instructorNotes : answer?.feedback?.instructorNotes) ?? ""}
+        notesSource={draft?.notesEdited ? draft.instructorNotesSource : answer?.feedback?.instructorNotesSource}
         saveStatus={props.saveStatus} suggested={draft?.aiSuggested} onChange={update => props.onChange(current.id, update)} bank={props.bank(question.id,current.id)}
         actions={<button type="button" className={ui.primary} disabled={props.saving || savingId === current.id} onClick={() => onDone(current.id)}>
-          {savingId === current.id ? t("builder.grade.submission.saving") : he ? "שמירה וסיום בדיקת התשובה" : "Save and finish this answer"}
+          {savingId === current.id ? t("builder.grade.submission.saving") : he ? "אישור התשובה בטיוטה" : "Mark answer reviewed"}
         </button>}/>
     </>}
   </div>;

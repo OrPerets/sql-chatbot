@@ -1,5 +1,7 @@
-/** @jest-environment node */
-import * as XLSX from "xlsx";
+/**
+ * @jest-environment node
+ * @jest-environment-options {"customExportConditions":["node","node-addons"]}
+ */
 import { launch } from "puppeteer-core";
 import { buildHomeworkGradesWorkbook } from "@/lib/excel-export";
 import { generateSubmissionPdfWithFeedback } from "@/lib/submission-pdf";
@@ -21,9 +23,14 @@ const submission = {
   }])),
 } as Submission;
 
-it("exports comments only for deductions in both Excel comment fields and the student report", () => {
+function exportedRow(questions: Question[], submission: Submission) {
   const workbook = buildHomeworkGradesWorkbook({ homeworkTitle: "Homework", questions, submissions: [submission] });
-  const [, row] = XLSX.utils.sheet_to_json<(number | string)[]>(workbook.Sheets[workbook.SheetNames[0]], { header: 1 });
+  const row = workbook.worksheets[0].getRow(2);
+  return Array.from({ length: row.cellCount }, (_, index) => row.getCell(index + 1).value);
+}
+
+it("exports comments only for deductions in both Excel comment fields and the student report", () => {
+  const row = exportedRow(questions, submission);
   expect(row.slice(3, 15)).toEqual([10, "", 7.5, notes[1], 0, notes[2], "", "", 11, "", 8, ""]);
   expect(row.at(-1)).toContain(`7.5/10) - ${notes[1]}`);
   expect(row.at(-1)).toContain(`0/10) - ${notes[2]}`);
@@ -58,8 +65,7 @@ it("exports the weighting and instructor override once per answer with the exact
     q0: { sql: "SELECT 1", feedback: { questionId: "q0", score: 5.6, rubricBreakdown: [], scoreAdjustment, instructorNotes: "Missing a condition" } },
     q1: { sql: "SELECT 2", feedback: { questionId: "q1", score: 2.3, rubricBreakdown: [] } },
   }};
-  const workbook = buildHomeworkGradesWorkbook({ homeworkTitle: "Homework", questions: qs, submissions: [record] });
-  const [, row] = XLSX.utils.sheet_to_json<(number | string)[]>(workbook.Sheets[workbook.SheetNames[0]], { header: 1 });
+  const row = exportedRow(qs, record);
   expect(row.at(-2)).toBe(7.9);
   const html = await pdfHtml(record, qs);
   expect(html).toContain("7.9/20");

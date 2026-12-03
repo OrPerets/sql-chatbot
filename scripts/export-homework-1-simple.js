@@ -185,7 +185,8 @@ async function main() {
   console.log('🔌 Connecting to MongoDB...');
   
   // Database connection configuration
-  const MONGODB_URI = process.env.MONGODB_URI || `mongodb+srv://${process.env.DB_USERNAME || 'sql-admin'}:${process.env.DB_PASSWORD || 'SMff5PqhhoVbX6z7'}@sqlmentor.ydqmecv.mongodb.net/?retryWrites=true&w=majority&appName=SQLMentor`;
+  const MONGODB_URI = process.env.MONGODB_URI?.trim();
+  if (!MONGODB_URI) throw new Error("MONGODB_URI is required");
   const DB_NAME = process.env.DB_NAME || 'experiment';
   
   const client = new MongoClient(MONGODB_URI);
@@ -262,8 +263,6 @@ async function main() {
     console.log(`  Instantiated Questions: ${exportData.instantiatedQuestions.length}`);
     console.log(`  Analysis Results: ${exportData.analysisResults.length}`);
     
-  } catch (error) {
-    console.error('❌ Export failed:', error);
   } finally {
     await client.close();
     console.log('🔌 Database connection closed');
@@ -271,4 +270,7 @@ async function main() {
 }
 
 // Run the script
-main().catch(console.error);
+main().catch((error) => {
+  console.error('Export failed:', error.message);
+  process.exitCode = 1;
+});

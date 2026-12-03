@@ -11,7 +11,6 @@ async function addUser(): Promise<void> {
     // Define the user to add
     const userData = {
       email: 'shanitkur43@gmail.com',
-      password: 'shenkar',
       firstName: 'שנית',
       lastName: 'קורצר',
       isFirst: true

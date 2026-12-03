@@ -5,7 +5,7 @@
   margin: 0 auto;
   padding: 20px;
   min-height: 100vh;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: linear-gradient(135deg, var(--hw-primary-50), var(--hw-primary-100));
   direction: rtl;
   text-align: right;
 }
@@ -27,20 +27,20 @@
   align-items: center;
   gap: 8px;
   padding: 10px 20px;
-  background: linear-gradient(135deg, #ff6b6b, #ee5a24);
-  color: white;
+  background: var(--hw-primary-50);
+  color: var(--michael-blue);
   border: none;
   border-radius: 25px;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.3s ease;
-  box-shadow: 0 4px 15px rgba(238, 90, 36, 0.3);
+  box-shadow: 0 4px 15px rgba(29, 78, 216, 0.3);
 }
 
 .backButton:hover {
   transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(238, 90, 36, 0.4);
+  box-shadow: 0 6px 20px rgba(29, 78, 216, 0.4);
 }
 
 .titleSection {
@@ -91,7 +91,7 @@
 }
 
 .select:hover {
-  border-color: #667eea;
+  border-color: var(--michael-blue);
 }
 
 .checkbox {
@@ -116,13 +116,13 @@
 }
 
 .refreshButton {
-  background: linear-gradient(135deg, #667eea, #764ba2);
+  background: var(--michael-action-gradient);
   color: white;
 }
 
 .refreshButton:hover {
   transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.4);
 }
 
 .refreshButton:disabled {
@@ -131,13 +131,13 @@
 }
 
 .downloadButton {
-  background: linear-gradient(135deg, #51cf66, #40c057);
+  background: var(--michael-action-gradient);
   color: white;
 }
 
 .downloadButton:hover {
   transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(81, 207, 102, 0.4);
+  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.4);
 }
 
 .error {
@@ -152,7 +152,7 @@
 .loading {
   padding: 40px;
   text-align: center;
-  color: white;
+  color: var(--michael-blue-deep);
   font-size: 18px;
 }
 
@@ -203,7 +203,7 @@
 }
 
 .summaryCard svg {
-  color: #667eea;
+  color: var(--michael-blue);
   flex-shrink: 0;
 }
 
@@ -249,7 +249,7 @@
 }
 
 .raStatCard {
-  background: linear-gradient(135deg, #667eea, #764ba2);
+  background: var(--michael-action-gradient);
   color: white;
   border-radius: 12px;
   padding: 25px;
@@ -299,7 +299,7 @@
   padding: 12px 15px;
   background: #f8f9fa;
   border-radius: 8px;
-  border-right: 4px solid #667eea;
+  border-right: 4px solid var(--michael-blue);
 }
 
 .topicName {
@@ -347,7 +347,7 @@
 
 .questionUser {
   font-weight: 600;
-  color: #667eea;
+  color: var(--michael-blue);
 }
 
 .questionDate {
@@ -376,7 +376,7 @@
 }
 
 .table thead {
-  background: linear-gradient(135deg, #667eea, #764ba2);
+  background: var(--michael-action-gradient);
   color: white;
 }
 

@@ -52,7 +52,7 @@
   width: fit-content;
   border: none;
   border-radius: 10px;
-  background: #1e40af;
+  background: var(--michael-action-gradient);
   color: white;
   padding: 0.7rem 1.1rem;
   font-size: 0.95rem;
@@ -65,7 +65,7 @@
 }
 
 .createButton:hover:enabled {
-  background: #1d4ed8;
+  background: var(--michael-gradient-hover);
 }
 
 .createButton:disabled {
@@ -227,3 +227,12 @@
     font-size: 1.6rem;
   }
 }
+
+.reviewControls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.resultHeader { flex-wrap:wrap; }
+.reviewControls button { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--color-neutral-300); border-radius:8px; padding:8px 12px; background:white; color:var(--michael-blue-deep); cursor:pointer; font:inherit; }
+.editor { width:100%; min-height:55vh; border:1px solid var(--color-neutral-300); border-radius:8px; padding:1rem; font:inherit; line-height:1.7; resize:vertical; }
+.fileInput { display:block; position:absolute; width:1px; height:1px; clip-path:inset(50%); }
+.card:has(.fileInput:focus-visible) .uploadArea { outline: 2px solid var(--michael-blue); }
+@media (max-width:600px) { .container { padding: .5rem; } }
+@media (prefers-reduced-motion:reduce) { .spinning { animation:none; } }

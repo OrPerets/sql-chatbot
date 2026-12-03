@@ -1,4 +1,5 @@
 "use client";
+import { homeworkDateTimeInput } from "@/lib/homework-date-utils";
 
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -6,17 +7,6 @@ import { getHomeworkQuestions, getHomeworkSet } from "@/app/homework/services/ho
 import type { HomeworkDraftState } from "@/app/homework/builder/components/wizard/types";
 import type { Question } from "@/app/homework/types";
 import { buildExpectedOutputDescription } from "@/app/homework/utils/question-output";
-
-function toDateTimeLocalValue(value?: string): string {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value.slice(0, 16);
-  }
-  const offset = date.getTimezoneOffset();
-  const local = new Date(date.getTime() - offset * 60 * 1000);
-  return local.toISOString().slice(0, 16);
-}
 
 function toDraft(set: Awaited<ReturnType<typeof getHomeworkSet>>, questions: Question[]): HomeworkDraftState {
   console.log('toDraft called with:', {
@@ -46,9 +36,10 @@ function toDraft(set: Awaited<ReturnType<typeof getHomeworkSet>>, questions: Que
     metadata: {
       title: set.title,
       courseId: set.courseId,
-      availableFrom: toDateTimeLocalValue(set.availableFrom || set.createdAt),
-      availableUntil: toDateTimeLocalValue(set.availableUntil || set.dueAt),
+      availableFrom: homeworkDateTimeInput(set.availableFrom || set.createdAt),
+      availableUntil: homeworkDateTimeInput(set.availableUntil || set.dueAt),
       visibility: set.visibility,
+      homeworkType: set.homeworkType || "sql",
       datasetPolicy: set.datasetPolicy,
       overview: set.overview,
       dataStructureNotes: set.dataStructureNotes,
@@ -74,7 +65,13 @@ function toDraft(set: Awaited<ReturnType<typeof getHomeworkSet>>, questions: Que
       datasetId: question.datasetId,
       rubric: question.gradingRubric,
       evaluationMode: question.evaluationMode ?? "auto",
-      isParametric: Boolean(question.isTemplate || question.templateId),
+      parameterMode: question.parameterMode ?? ((question.parameters?.length ?? 0) > 0 ? "parameterized" : "static"),
+      parameters: question.parameters ?? [],
+      isParametric: Boolean(
+        (question.parameterMode ?? ((question.parameters?.length ?? 0) > 0 ? "parameterized" : "static")) === "parameterized" ||
+          question.isTemplate ||
+          question.templateId,
+      ),
       templateId: question.templateId,
     })),
     publishNotes: "",

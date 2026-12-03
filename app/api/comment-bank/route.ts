@@ -1,3 +1,4 @@
+import { gradingAccessError } from "@/lib/grading-access";
 import { NextResponse } from "next/server";
 import {
   getCommentsForQuestion,
@@ -17,6 +18,9 @@ import {
  * - search (optional): Search text to filter comments
  */
 export async function GET(request: Request) {
+  const denied = await gradingAccessError(request);
+  if (denied) return denied;
+
   try {
     const { searchParams } = new URL(request.url);
     const homeworkSetId = searchParams.get("homeworkSetId");
@@ -59,6 +63,9 @@ export async function GET(request: Request) {
  * - For "use": commentId
  */
 export async function POST(request: Request) {
+  const denied = await gradingAccessError(request);
+  if (denied) return denied;
+
   try {
     const body = await request.json();
     const { action } = body;
@@ -115,6 +122,9 @@ export async function POST(request: Request) {
  * - category (optional): New category
  */
 export async function PUT(request: Request) {
+  const denied = await gradingAccessError(request);
+  if (denied) return denied;
+
   try {
     const body = await request.json();
     const { commentId, ...updates } = body;
@@ -152,6 +162,9 @@ export async function PUT(request: Request) {
  * - commentId (required): Comment ID to delete
  */
 export async function DELETE(request: Request) {
+  const denied = await gradingAccessError(request);
+  if (denied) return denied;
+
   try {
     const { searchParams } = new URL(request.url);
     const commentId = searchParams.get("commentId");

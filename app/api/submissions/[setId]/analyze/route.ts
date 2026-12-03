@@ -1,3 +1,4 @@
+import { authorizedStudentId, getSubmissionAccess, studentAccessDenied } from "@/lib/grading-access";
 import { NextRequest, NextResponse } from 'next/server';
 import { getAIAnalysisService } from '@/lib/ai-analysis';
 import { getAnalysisService, saveAnalysisResult } from '@/lib/analysis-service';
@@ -15,6 +16,8 @@ interface RouteParams {
  */
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
+    const access = await getSubmissionAccess(request);
+    if (access instanceof Response) return access;
     const { setId } = await params;
     
     if (!setId) {
@@ -26,9 +29,11 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     // Parse request body
     const body = await request.json().catch(() => ({}));
-    const { submissionId, studentId } = body;
+    const { submissionId } = body;
+    const studentId = authorizedStudentId(access, body.studentId);
+    if (!studentId) return studentAccessDenied();
     
-    if (!submissionId && !studentId) {
+    if (!submissionId && !body.studentId) {
       return NextResponse.json(
         { error: 'Either submissionId or studentId is required' },
         { status: 400 }
@@ -40,7 +45,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     let submission;
     
     if (submissionId) {
-      submission = await submissionsService.getSubmissionById(submissionId);
+      if (typeof submissionId !== "string") return NextResponse.json({ error: "Invalid submission ID" }, { status: 400 });
+      submission = await submissionsService.getSubmissionById(submissionId, false, {
+        studentIds: access.staff ? undefined : access.studentIds, homeworkSetId: setId,
+      });
     } else if (studentId) {
       submission = await submissionsService.getSubmissionForStudent(setId, studentId);
     }
@@ -123,10 +131,15 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
  */
 export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
+    const access = await getSubmissionAccess(request);
+    if (access instanceof Response) return access;
     const { setId } = await params;
     const { searchParams } = new URL(request.url);
     const submissionId = searchParams.get('submissionId');
-    const studentId = searchParams.get('studentId');
+    const requested = searchParams.get('studentId');
+    const studentId = requested ? authorizedStudentId(access, requested) : null;
+    if (requested && !studentId) return studentAccessDenied();
+    if (!submissionId && !studentId && !access.staff) return studentAccessDenied();
     
     if (!setId) {
       return NextResponse.json(
@@ -135,6 +148,13 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       );
     }
 
+    if (submissionId) {
+      const submissions = await getSubmissionsService();
+      const owned = await submissions.getSubmissionById(submissionId, false, {
+        studentIds: access.staff ? undefined : access.studentIds, homeworkSetId: setId,
+      });
+      if (!owned) return NextResponse.json({ error: "Submission not found" }, { status: 404 });
+    }
     const analysisService = await getAnalysisService();
     let analyses;
 

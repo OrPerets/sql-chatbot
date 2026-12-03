@@ -5,6 +5,11 @@
 import { NextRequest } from "next/server";
 import { POST as SAVE_DRAFT } from "@/app/api/homework/[setId]/draft/route";
 
+jest.mock("@/lib/admin-auth", () => ({
+  AdminAuthError: class AdminAuthError extends Error {},
+  requireInstructorOrAdmin: jest.fn(async () => ({ email: "lecturer@example.test", role: "admin" })),
+}));
+
 const mockUpdateHomeworkSet = jest.fn();
 const mockUpsertQuestion = jest.fn();
 const mockGetQuestionsByHomeworkSet = jest.fn();

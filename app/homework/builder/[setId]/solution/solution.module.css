@@ -49,7 +49,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%);
+  background: var(--michael-action-gradient);
   color: white;
   padding: 0.75rem 1.25rem;
   border: none;
@@ -58,14 +58,14 @@
   font-size: 0.95rem;
   cursor: pointer;
   transition: all 0.2s ease;
-  box-shadow: 0 2px 4px rgba(139, 92, 246, 0.2);
+  box-shadow: 0 2px 4px rgba(29, 78, 216, 0.2);
 }
 
 .aiGenerateButton:hover:not(:disabled),
 .aiRegenerateButton:hover:not(:disabled) {
-  background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 100%);
+  background: var(--michael-gradient-hover);
   transform: translateY(-1px);
-  box-shadow: 0 4px 8px rgba(139, 92, 246, 0.3);
+  box-shadow: 0 4px 8px rgba(29, 78, 216, 0.3);
 }
 
 .aiGenerateButton:disabled,
@@ -145,7 +145,7 @@
 }
 
 .questionCount {
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  background: var(--michael-action-gradient);
   color: white;
   padding: 0.25rem 0.75rem;
   border-radius: 999px;
@@ -186,7 +186,7 @@
 }
 
 .questionNumber {
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  background: var(--michael-action-gradient);
   color: white;
   width: 2rem;
   height: 2rem;
@@ -226,7 +226,7 @@
   align-items: center;
   gap: 0.5rem;
   margin-bottom: 0.75rem;
-  color: #10b981;
+  color: var(--michael-blue);
   font-weight: 600;
   font-size: 0.95rem;
 }
@@ -295,7 +295,7 @@
   width: 2rem;
   height: 2rem;
   border: 3px solid #e2e8f0;
-  border-top: 3px solid #10b981;
+  border-top: 3px solid var(--michael-blue);
   border-radius: 50%;
   animation: spin 1s linear infinite;
 }

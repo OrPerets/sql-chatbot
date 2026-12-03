@@ -178,7 +178,9 @@ export function GradingRoster(props: Props) {
                     <bdi className={css.primary}>{name}</bdi>
                     <span className={css.secondary}>
                       <span className={css.dot} data-status={summary.status} aria-hidden="true" />
-                      {words[summary.status]}
+                      {summary.hasGradingDraft ? (locale === "he" ? "טיוטת בדיקה פרטית" : "Private review draft")
+                        : summary.releasedAt ? (locale === "he" ? "המשוב פורסם" : "Feedback released")
+                        : words[summary.status]}
                       {summary.status === "in_progress" && summary.progress > 0 &&
                         <span> · {formatNumber(summary.progress, { style: "percent" })} {words.answered}</span>}
                     </span>

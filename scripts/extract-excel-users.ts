@@ -1,6 +1,7 @@
 #!/usr/bin/env ts-node
 
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
+import { selectRosterFields } from './roster-fields';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -15,7 +16,6 @@ interface ExcelUser {
 interface UserDocument {
   _id?: string;
   email: string;
-  password?: string;
   firstName?: string;
   lastName?: string;
   isFirst?: boolean;
@@ -35,31 +35,44 @@ async function extractUsersFromExcel(excelPath: string): Promise<ExcelUser[]> {
   
   try {
     // Read the Excel file
-    const workbook = XLSX.readFile(excelPath);
-    
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.readFile(excelPath);
+
     // Get the first sheet
-    const sheetName = workbook.SheetNames[0];
-    console.log(`📊 Using sheet: ${sheetName}`);
-    
-    const worksheet = workbook.Sheets[sheetName];
-    
-    // Convert to JSON
-    const jsonData = XLSX.utils.sheet_to_json(worksheet);
-    console.log(`📋 Found ${jsonData.length} rows in Excel file`);
-    
-    // Display the first few rows to understand structure
-    if (jsonData.length > 0) {
-      console.log('\n📝 Sample Excel data structure:');
-      const sample = jsonData[0] as ExcelUser;
-      Object.keys(sample).forEach(key => {
-        const value = sample[key];
-        const type = Array.isArray(value) ? 'array' : typeof value;
-        const preview = typeof value === 'string' && value.length > 50 
-          ? value.substring(0, 50) + '...' 
-          : String(value);
-        console.log(`  ${key}: ${type} = ${preview}`);
-      });
+    const firstSheet = workbook.worksheets[0];
+    const sheetName = firstSheet?.name;
+    if (!firstSheet || !sheetName) {
+      throw new Error('Excel file does not contain any worksheets');
     }
+    console.log(`📊 Using sheet: ${sheetName}`);
+
+    // Convert to JSON-like objects using header row
+    const headerRow = firstSheet.getRow(1);
+    const rawHeaderValues = headerRow.values;
+    const headerValues: unknown[] = Array.isArray(rawHeaderValues) ? rawHeaderValues : [];
+    const headers = headerValues
+      .slice(1)
+      .map((value) => String(value ?? '').trim());
+
+    const jsonData: ExcelUser[] = [];
+    firstSheet.eachRow((row, rowNumber) => {
+      if (rowNumber === 1) return;
+      const rowValues = row.values as any[];
+      const record: ExcelUser = {};
+      let hasData = false;
+      headers.forEach((header, index) => {
+        if (!header) return;
+        const cellValue = rowValues[index + 1];
+        if (cellValue !== null && cellValue !== undefined && cellValue !== '') {
+          hasData = true;
+        }
+        record[header] = cellValue;
+      });
+      if (hasData) {
+        jsonData.push(record);
+      }
+    });
+    console.log(`📋 Found ${jsonData.length} rows in Excel file`);
     
     return jsonData as ExcelUser[];
     
@@ -92,8 +105,6 @@ function convertExcelToUser(excelUser: ExcelUser, index: number): UserDocument {
     'last name': 'lastName',
     'שם משפחה': 'lastName',
     'שם_משפחה': 'lastName',
-    'password': 'password',
-    'סיסמה': 'password',
     'class': 'class',
     'כיתה': 'class',
     'classid': 'class',
@@ -126,9 +137,6 @@ function convertExcelToUser(excelUser: ExcelUser, index: number): UserDocument {
     // Set the field value
     if (mappedField) {
       user[mappedField] = value;
-    } else {
-      // Keep unmapped fields as-is
-      user[excelKey] = value;
     }
   });
   
@@ -146,9 +154,6 @@ function convertExcelToUser(excelUser: ExcelUser, index: number): UserDocument {
     user.lastName = '';
   }
   
-  if (!user.password) {
-    user.password = 'default123'; // Default password
-  }
   
   return user;
 }
@@ -185,7 +190,7 @@ async function mergeWithExistingUsers(excelUsers: UserDocument[], usersJsonPath:
   console.log(`🆕 ${newUsers.length} new users to add (${validExcelUsers.length - newUsers.length} duplicates skipped)`);
   
   // Merge the data
-  const mergedDocuments = [...existingData.documents, ...newUsers];
+  const mergedDocuments = [...existingData.documents, ...newUsers].map(selectRosterFields);
   
   const mergedData: UsersExport = {
     collection: 'users',
@@ -221,15 +226,6 @@ async function main() {
       .filter(user => user !== null);
     
     console.log(`✅ Converted ${convertedUsers.length} users`);
-    
-    // Show sample converted user
-    if (convertedUsers.length > 0) {
-      console.log('\n👤 Sample converted user:');
-      const sample = convertedUsers[0];
-      Object.entries(sample).forEach(([key, value]) => {
-        console.log(`  ${key}: ${value}`);
-      });
-    }
     
     // Merge with existing users
     await mergeWithExistingUsers(convertedUsers, usersJsonPath);

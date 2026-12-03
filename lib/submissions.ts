@@ -1,10 +1,12 @@
 import { Db, ObjectId } from 'mongodb';
 import { connectToDatabase, COLLECTIONS } from './database';
 import { generateId } from './models';
-import { buildHomeworkSetIdQuery, isObjectIdString } from './homework-set-ids';
+import { buildHomeworkSetIdQuery, buildHomeworkSetLookupQuery, isObjectIdString } from './homework-set-ids';
 import type { 
   Submission, 
   SubmissionSummary,
+  GradeReviewUpdate,
+  Question,
   QuestionProgress,
   SqlExecutionRequest,
   SqlExecutionResponse,
@@ -12,6 +14,14 @@ import type {
 } from '@/app/homework/types';
 import type { SubmissionModel } from './models';
 import { getAnswerText, hasAnswerText } from '@/app/homework/utils/answers';
+
+import { buildReleasePreview } from './release-preview';
+import { applyReviewFeedback, GradeReviewError, isGradeReviewUpdate, remainingGradeAnswers } from './grading-review';
+
+interface SubmissionScope {
+  studentIds?: string[];
+  homeworkSetId?: string;
+}
 
 function buildSubmissionIdQuery(submissionId: string) {
   const conditions: any[] = [{ id: submissionId }];
@@ -23,34 +33,22 @@ function buildSubmissionIdQuery(submissionId: string) {
   return { $or: conditions };
 }
 
-function buildSubmissionIdsQuery(submissionIds: string[]) {
-  const objectIds = submissionIds
-    .filter(isObjectIdString)
-    .map((submissionId) => new ObjectId(submissionId));
-  const conditions: any[] = [];
-
-  if (objectIds.length > 0) {
-    conditions.push({ _id: { $in: objectIds } });
-  }
-
-  if (submissionIds.length > 0) {
-    conditions.push({ id: { $in: submissionIds } });
-  }
-
-  return conditions.length > 0 ? { $or: conditions } : { id: { $in: [] } };
-}
-
-function normalizeSubmission(submission: SubmissionModel): Submission {
+function normalizeSubmission(submission: SubmissionModel, review = false): Submission {
+  const attemptNumber = submission.attemptNumber ?? 1;
+  const privateDraft = review && submission.gradingDraft?.attemptNumber === attemptNumber ? submission.gradingDraft : undefined;
   return {
     id: submission._id?.toString() || submission.id,
     homeworkSetId: submission.homeworkSetId,
     studentId: submission.studentId,
-    attemptNumber: submission.attemptNumber,
-    answers: submission.answers,
+    attemptNumber,
+    answers: privateDraft ? applyReviewFeedback(applyReviewFeedback(submission.answers, privateDraft.suggestions ?? {}), privateDraft.feedback) : submission.answers,
+    ...(privateDraft && { gradingDraft: privateDraft }),
     overallScore: submission.overallScore,
     status: submission.status,
     submittedAt: submission.submittedAt,
     gradedAt: submission.gradedAt,
+    releasedAt: submission.releasedAt,
+    releasedFeedback: submission.releasedFeedback,
     createdAt: submission.createdAt,
     updatedAt: submission.updatedAt,
     studentTableData: submission.studentTableData,
@@ -58,19 +56,37 @@ function normalizeSubmission(submission: SubmissionModel): Submission {
   };
 }
 
-function normalizeAnswerForStorage(answer: any): any {
-  if (!answer) return { sql: "" };
-  const answerText = getAnswerText(answer);
-  return {
-    ...answer,
-    sql: answerText || answer.sql || "",
-  };
+function studentSubmission(record: SubmissionModel): Submission {
+  const submission = normalizeSubmission(record);
+  // Release contains the moderated feedback each learner can see. Keep the original
+  // model evaluation and overridden score available on the instructor’s version.
+  if (!submission.releasedFeedback || submission.status !== "graded") return submission;
+  const published = new Map(submission.releasedFeedback.questions.map(row => [row.id, row]));
+  const answers: Submission["answers"] = {};
+  for (const [id, answer] of Object.entries(submission.answers)) {
+    const { feedback: _gradingEvidence, ...studentAnswer } = answer;
+    const row = published.get(id);
+    answers[id] = row ? { ...studentAnswer, feedback: {
+      questionId: id, score: row.score, instructorNotes: row.note, rubricBreakdown: [],
+    } } : studentAnswer;
+  }
+  return { ...submission, answers };
 }
 
-function normalizeAnswersForStorage(answers: Record<string, any> | undefined): Record<string, any> {
-  return Object.fromEntries(
-    Object.entries(answers || {}).map(([questionId, answer]) => [questionId, normalizeAnswerForStorage(answer)]),
-  );
+function validateAnswerKey(id: string) {
+  if (!id || id.startsWith("$") || id.includes(".") || ["__proto__", "prototype", "constructor"].includes(id)) {
+    throw new GradeReviewError("Invalid question ID.", 400);
+  }
+}
+
+function studentAnswerText(answers: Submission["answers"] = {}): Submission["answers"] {
+  return Object.fromEntries(Object.entries(answers).map(([id, answer]) => {
+    validateAnswerKey(id);
+    if (!answer || (typeof answer.sql !== "string" && typeof answer.expression !== "string")) {
+      throw new GradeReviewError("Each answer needs SQL or a relational algebra expression.", 400);
+    }
+    return [id, { sql: getAnswerText(answer), ...(typeof answer.expression === "string" && { expression: answer.expression }) }];
+  }));
 }
 
 type ScalarSqlExecutor = (sql: string) => unknown;
@@ -285,45 +301,56 @@ export class SubmissionsService {
 
     if (!submission) return null;
 
-    return normalizeSubmission(submission);
+    return studentSubmission(submission);
+  }
+
+  async getCompletedSubmissionForStudent(homeworkSetId: string, studentIds: string[]): Promise<Submission | null> {
+    const scope = await buildHomeworkSetIdQuery(this.db, homeworkSetId);
+    const record = await this.db.collection<SubmissionModel>(COLLECTIONS.SUBMISSIONS).findOne({
+      ...scope, studentId: { $in: studentIds },
+    }, { sort: { attemptNumber: -1, updatedAt: -1, _id: -1 } });
+    return record && record.status !== "in_progress" ? studentSubmission(record) : null;
   }
 
   /**
    * Get a submission by ID
    */
-  async getSubmissionById(submissionId: string): Promise<Submission | null> {
-    const submission = await this.db
-      .collection<SubmissionModel>(COLLECTIONS.SUBMISSIONS)
-      .findOne(buildSubmissionIdQuery(submissionId));
+  async getSubmissionById(submissionId: string, review = false, scope: SubmissionScope = {}): Promise<Submission | null> {
+    const setScope = scope.homeworkSetId ? await buildHomeworkSetIdQuery(this.db, scope.homeworkSetId) : {};
+    const submission = await this.db.collection<SubmissionModel>(COLLECTIONS.SUBMISSIONS).findOne({
+      ...buildSubmissionIdQuery(submissionId),
+      ...setScope,
+      ...(scope.studentIds && { studentId: { $in: scope.studentIds } }),
+    });
 
     if (!submission) return null;
 
-    return normalizeSubmission(submission);
+    return scope.studentIds ? studentSubmission(submission) : normalizeSubmission(submission, review);
   }
 
   /**
    * Get all submissions for a homework set in one database read.
    */
-  async getSubmissionsByHomeworkSet(homeworkSetId: string): Promise<Submission[]> {
+  async getSubmissionsByHomeworkSet(homeworkSetId: string, review = false, cohort?: Set<string>): Promise<Submission[]> {
     const query = await buildHomeworkSetIdQuery(this.db, homeworkSetId);
     const submissions = await this.db
       .collection<SubmissionModel>(COLLECTIONS.SUBMISSIONS)
-      .find(query)
+      .find({ ...query, ...(cohort && { _id: { $in: Array.from(cohort, id => new ObjectId(id)) } }) })
       .sort({ createdAt: 1 })
       .toArray();
 
-    return submissions.map(normalizeSubmission);
+    return submissions.map(submission => normalizeSubmission(submission, review));
   }
 
   /**
    * Get submission summaries for a homework set
    */
-  async getSubmissionSummaries(homeworkSetId: string): Promise<SubmissionSummary[]> {
+  async getSubmissionSummaries(homeworkSetId: string, cohort?: Set<string>): Promise<SubmissionSummary[]> {
     const query = await buildHomeworkSetIdQuery(this.db, homeworkSetId);
 
     const submissions = await this.db
       .collection<SubmissionModel>(COLLECTIONS.SUBMISSIONS)
-      .find(query)
+      .find({ ...query, ...(cohort && { _id: { $in: Array.from(cohort, id => new ObjectId(id)) } }) })
       .toArray();
 
     // Get question count for progress calculation
@@ -380,8 +407,10 @@ export class SubmissionsService {
         studentName: userData?.name,
         status: submission.status,
         overallScore: submission.overallScore,
+        hasGradingDraft: submission.gradingDraft?.attemptNumber === (submission.attemptNumber ?? 1),
         submittedAt: submission.submittedAt,
         gradedAt: submission.gradedAt,
+        releasedAt: submission.releasedAt,
         attemptNumber: submission.attemptNumber,
         progress: Math.min(1, Number((answered / Math.max(questionCount, 1)).toFixed(2))),
       };
@@ -397,47 +426,20 @@ export class SubmissionsService {
     // Check if submission already exists
     const existing = await this.getSubmissionForStudent(homeworkSetId, payload.studentId);
     
+    const answers = studentAnswerText(payload.answers);
     if (existing) {
-      const mergedAnswers = { ...(existing.answers || {}) };
-      for (const [questionId, answer] of Object.entries(payload.answers || {})) {
-        const existingAnswer = mergedAnswers[questionId] || { sql: "" };
-        const nextAnswer = answer || { sql: "" };
-        mergedAnswers[questionId] = {
-          ...existingAnswer,
-          ...nextAnswer,
-          sql: getAnswerText({ ...existingAnswer, ...nextAnswer }) || nextAnswer.sql || existingAnswer.sql || "",
-        };
+      if (existing.status !== "in_progress") throw new GradeReviewError("This attempt is closed.", 409);
+      const fields: Record<string, string> = { updatedAt: now };
+      for (const [id, answer] of Object.entries(answers)) {
+        fields[`answers.${id}.sql`] = answer.sql;
+        if (answer.expression !== undefined) fields[`answers.${id}.expression`] = answer.expression;
       }
-
-      // Update existing submission
-      const updateData: Partial<SubmissionModel> = {
-        answers: mergedAnswers,
-        status: "in_progress",
-        updatedAt: now,
-      };
-
-      const result = await this.db
-        .collection<SubmissionModel>(COLLECTIONS.SUBMISSIONS)
-        .findOneAndUpdate(
-          buildSubmissionIdQuery(existing.id),
-          { $set: updateData },
-          { returnDocument: 'after' }
-        );
-
-      if (!result) throw new Error('Failed to update submission');
-
-      return {
-        id: result._id?.toString() || result.id,
-        homeworkSetId: result.homeworkSetId,
-        studentId: result.studentId,
-        attemptNumber: result.attemptNumber,
-        answers: result.answers,
-        overallScore: result.overallScore,
-        status: result.status,
-        submittedAt: result.submittedAt,
-        gradedAt: result.gradedAt,
-        aiCommitment: result.aiCommitment,
-      };
+      const result = await this.db.collection<SubmissionModel>(COLLECTIONS.SUBMISSIONS).findOneAndUpdate(
+        { ...buildSubmissionIdQuery(existing.id), status: "in_progress", attemptNumber: existing.attemptNumber === 1 ? { $in: [1, null] } : existing.attemptNumber },
+        { $set: fields }, { returnDocument: "after" },
+      );
+      if (!result) throw new GradeReviewError("This attempt has changed or closed.", 409);
+      return normalizeSubmission(result);
     } else {
       // Create new submission
       const id = generateId();
@@ -446,7 +448,7 @@ export class SubmissionsService {
         homeworkSetId,
         studentId: payload.studentId,
         attemptNumber: 1,
-        answers: normalizeAnswersForStorage(payload.answers),
+        answers,
         overallScore: 0,
         status: "in_progress",
         createdAt: now,
@@ -460,7 +462,7 @@ export class SubmissionsService {
         homeworkSetId,
         studentId: payload.studentId,
         attemptNumber: 1,
-        answers: normalizeAnswersForStorage(payload.answers),
+        answers,
         overallScore: 0,
         status: "in_progress",
         aiCommitment: undefined,
@@ -536,6 +538,7 @@ export class SubmissionsService {
     const query: any = {
       ...homeworkSetQuery,
       studentId,
+      status: "in_progress",
     };
     
     const result = await this.db
@@ -556,7 +559,11 @@ export class SubmissionsService {
         { returnDocument: 'after' }
       );
 
-    if (!result) return null;
+    if (!result) {
+      const existing = await this.getSubmissionForStudent(homeworkSetId, studentId);
+      if (existing) throw new GradeReviewError("This attempt is already closed.", 409);
+      return null;
+    }
 
     return {
       id: result._id?.toString() || result.id,
@@ -572,7 +579,7 @@ export class SubmissionsService {
     };
   }
 
-  async saveMichaelGradeIfSubmitted(
+  async saveMichaelDraftIfSubmitted(
     submission: Submission,
     answers: Submission["answers"],
     overallScore: number,
@@ -586,10 +593,16 @@ export class SubmissionsService {
         studentId: submission.studentId,
         status: "submitted",
         answers: submission.answers,
-        ...(submission.attemptNumber != null ? { attemptNumber: submission.attemptNumber } : {}),
+        "gradingDraft.attemptNumber": { $ne: submission.attemptNumber ?? 1 },
+        attemptNumber: (submission.attemptNumber ?? 1) === 1 ? { $in: [1, null] } : submission.attemptNumber,
         ...(submission.updatedAt ? { updatedAt: submission.updatedAt } : {}),
       },
-      { $set: { answers, overallScore, status: "graded", gradedAt: now, updatedAt: now } },
+      { $set: { gradingDraft: {
+        suggestedScore: overallScore,
+        attemptNumber: submission.attemptNumber ?? 1,
+        feedback: {},
+        suggestions: Object.fromEntries(Object.entries(answers).flatMap(([id, answer]) => answer.feedback ? [[id, answer.feedback]] : [])),
+      }, updatedAt: now } },
     );
     return saved.modifiedCount === 1;
   }
@@ -597,61 +610,56 @@ export class SubmissionsService {
   /**
    * Grade a submission
    */
-  async gradeSubmission(submissionId: string, updates: Partial<Submission>): Promise<Submission | null> {
-    const now = new Date().toISOString();
-    
-    const updateData: Partial<SubmissionModel> = {
-      ...updates,
-      gradedAt: now,
-      updatedAt: now,
-    };
-
-    // Log what we're about to save for debugging
-    if (updates.answers) {
-      const answersWithNotes = Object.entries(updates.answers).filter(([_, ans]: [string, any]) => 
-        ans.feedback?.instructorNotes?.trim()
-      );
-      console.log(`[DB Save] Submission ${submissionId}: Saving ${answersWithNotes.length} answers with instructorNotes`);
-      if (answersWithNotes.length > 0) {
-        const sample = answersWithNotes[0];
-        console.log(`[DB Save] Sample answer ${sample[0]}:`, {
-          hasFeedback: !!sample[1].feedback,
-          instructorNotes: sample[1].feedback?.instructorNotes?.substring(0, 100),
-          score: sample[1].feedback?.score,
-        });
+  async gradeSubmission(submissionId: string, updates: GradeReviewUpdate): Promise<Submission | null> {
+    if (!isGradeReviewUpdate(updates)) throw new GradeReviewError("Invalid grading review.", 400);
+    const collection = this.db.collection<SubmissionModel>(COLLECTIONS.SUBMISSIONS);
+    const original = await collection.findOne(buildSubmissionIdQuery(submissionId));
+    if (!original) return null;
+    const alreadyReleased = (record: SubmissionModel | null) => record && updates.action === "finalize" && updates.releaseId &&
+      record.status === "graded" && record.lastReleaseId === updates.releaseId && (record.attemptNumber ?? 1) === updates.attemptNumber;
+    if (alreadyReleased(original)) return normalizeSubmission(original);
+    const conflict = () => new GradeReviewError("This submission changed. Reload and review your edits before saving.", 409);
+    if (original.status !== updates.expectedStatus || (original.attemptNumber ?? 1) !== updates.attemptNumber ||
+        (original.updatedAt ?? null) !== updates.expectedUpdatedAt) throw conflict();
+    const feedback = { ...(original.gradingDraft?.attemptNumber === updates.attemptNumber ? original.gradingDraft.feedback : {}) };
+    for (const [id, patch] of Object.entries(updates.feedback)) {
+      feedback[id] = { ...feedback[id], ...patch };
+    }
+    const suggestions = original.gradingDraft?.attemptNumber === updates.attemptNumber ? original.gradingDraft.suggestions : undefined;
+    const answers = applyReviewFeedback(applyReviewFeedback(original.answers, suggestions ?? {}), feedback);
+    const finalizing = updates.action === "finalize";
+    if (finalizing && (!updates.previewDigest || !updates.releaseId || Object.keys(updates.feedback).length)) {
+      throw new GradeReviewError("Save the review and confirm its student preview before release.", 422);
+    }
+    if (finalizing && remainingGradeAnswers(normalizeSubmission(original), feedback)) {
+      throw new GradeReviewError("Review every submitted answer before finalizing.", 422);
+    }
+    const now = new Date(Math.max(Date.now(), (Date.parse(original.updatedAt ?? "") || 0) + 1)).toISOString();
+    if (finalizing) {
+      for (const [id, answer] of Object.entries(answers)) {
+        if (!hasAnswerText(answer) && answer.feedback) answers[id] = { ...answer, feedback: { ...answer.feedback, score: 0 } };
       }
     }
-
-    const result = await this.db
-      .collection<SubmissionModel>(COLLECTIONS.SUBMISSIONS)
-      .findOneAndUpdate(
-        buildSubmissionIdQuery(submissionId),
-        { $set: updateData },
-        { returnDocument: 'after' }
-      );
-
+    const overallScore = Number(Object.values(answers).reduce((sum, answer) => sum + (answer.feedback?.score ?? 0), 0).toFixed(8));
+    const preview = finalizing ? await buildReleasePreview({ ...normalizeSubmission(original), answers }) : undefined;
+    if (preview && (preview.digest !== updates.previewDigest || preview.releaseId !== updates.releaseId)) throw conflict();
+    const result = await collection.findOneAndUpdate({
+      ...buildSubmissionIdQuery(submissionId), status: updates.expectedStatus,
+      attemptNumber: original.attemptNumber ?? null, updatedAt: updates.expectedUpdatedAt,
+    }, finalizing ? {
+      $set: { answers, overallScore, status: "graded", gradedAt: now, releasedAt: now, releasedFeedback: preview!.report, lastReleaseId: updates.releaseId, updatedAt: now },
+      $unset: { gradingDraft: "" },
+    } : {
+      $set: { gradingDraft: { attemptNumber: updates.attemptNumber, feedback, ...(suggestions && { suggestions, suggestedScore: original.gradingDraft?.suggestedScore }) }, updatedAt: now },
+    }, { returnDocument: 'after' });
     if (!result) {
-      console.error(`[DB Save] Failed to find/update submission ${submissionId}`);
-      return null;
-    }
-
-    // Log what was actually saved
-    const savedAnswersWithNotes = Object.entries(result.answers || {}).filter(([_, ans]: [string, any]) => 
-      ans.feedback?.instructorNotes?.trim()
-    );
-    console.log(`[DB Save] Submission ${submissionId}: After save, found ${savedAnswersWithNotes.length} answers with instructorNotes`);
-    if (savedAnswersWithNotes.length === 0 && updates.answers) {
-      const expectedWithNotes = Object.entries(updates.answers).filter(([_, ans]: [string, any]) => 
-        ans.feedback?.instructorNotes?.trim()
-      );
-      if (expectedWithNotes.length > 0) {
-        console.error(`[DB Save] ❌ CRITICAL: Expected ${expectedWithNotes.length} answers with notes, but got 0 after save!`);
-        console.error(`[DB Save] Expected sample:`, {
-          questionId: expectedWithNotes[0][0],
-          instructorNotes: expectedWithNotes[0][1].feedback?.instructorNotes?.substring(0, 100),
-        });
+      if (finalizing && updates.releaseId) {
+        const saved = await collection.findOne(buildSubmissionIdQuery(submissionId));
+        if (saved && alreadyReleased(saved)) return normalizeSubmission(saved);
       }
+      throw conflict();
     }
+    if (!finalizing) return normalizeSubmission(result, true);
 
     // Track student performance for AI analysis (Sprint 3)
     try {
@@ -683,64 +691,21 @@ export class SubmissionsService {
       // Don't fail the main operation if tracking fails
     }
 
-    return {
-      id: result._id?.toString() || result.id,
-      homeworkSetId: result.homeworkSetId,
-      studentId: result.studentId,
-      attemptNumber: result.attemptNumber,
-      answers: result.answers,
-      overallScore: result.overallScore,
-      status: result.status,
-      submittedAt: result.submittedAt,
-      gradedAt: result.gradedAt,
-      aiCommitment: result.aiCommitment,
-    };
+    return normalizeSubmission(result);
   }
 
-  /**
-   * Grade multiple submissions in one database call.
-   */
-  async gradeSubmissions(
-    updates: Array<{ submissionId: string; updates: Partial<Submission> }>,
-  ): Promise<Submission[]> {
-    if (updates.length === 0) return [];
-
-    const now = new Date().toISOString();
-
-    await this.db.collection<SubmissionModel>(COLLECTIONS.SUBMISSIONS).bulkWrite(
-      updates.map((entry) => ({
-        updateOne: {
-          filter: buildSubmissionIdQuery(entry.submissionId),
-          update: {
-            $set: {
-              ...entry.updates,
-              gradedAt: now,
-              updatedAt: now,
-            } satisfies Partial<SubmissionModel>,
-          },
-        },
-      })),
-      { ordered: false },
-    );
-
-    const updatedSubmissions = await this.db
-      .collection<SubmissionModel>(COLLECTIONS.SUBMISSIONS)
-      .find(buildSubmissionIdsQuery(updates.map((entry) => entry.submissionId)))
-      .toArray();
-    const byId = new Map<string, Submission>();
-    updatedSubmissions.forEach((submission) => {
-      const normalized = normalizeSubmission(submission);
-      if (submission._id) {
-        byId.set(submission._id.toString(), normalized);
+  async gradeSubmissions(updates: Array<{ submissionId: string; updates: GradeReviewUpdate }>): Promise<Submission[]> {
+    const saved: Submission[] = [];
+    for (const entry of updates) {
+      try {
+        const result = await this.gradeSubmission(entry.submissionId, entry.updates);
+        if (result) saved.push(result);
+      } catch (error) {
+        // A stale member stays in the editor's unsaved set. Other independent drafts can still save.
+        if (!(error instanceof GradeReviewError) || error.status !== 409) throw error;
       }
-      if (submission.id) {
-        byId.set(submission.id, normalized);
-      }
-    });
-
-    return updates
-      .map((entry) => byId.get(entry.submissionId))
-      .filter((submission): submission is Submission => Boolean(submission));
+    }
+    return saved;
   }
 
   /**
@@ -777,6 +742,50 @@ export class SubmissionsService {
    * Execute SQL for a submission
    */
   async executeSqlForSubmission(payload: SqlExecutionRequest): Promise<SqlExecutionResponse | null> {
+    validateAnswerKey(payload.questionId);
+    if (payload.preview && payload.studentId === "student-demo") {
+      const { getLecturerPreviewQuestions } = await import("./student-questions");
+      const questions = await getLecturerPreviewQuestions(payload.setId);
+      const question = questions.find(item => item.id === payload.questionId);
+      if (!question) throw new GradeReviewError("Preview question not found.", 404);
+      return this.runSubmissionSql(payload, question);
+    }
+    const setFilter = await buildHomeworkSetIdQuery(this.db, payload.setId);
+    const attempts = this.db.collection<SubmissionModel>(COLLECTIONS.SUBMISSIONS);
+    const owner = {
+      ...buildSubmissionIdQuery(payload.submissionId), ...setFilter, studentId: payload.studentId,
+      status: "in_progress" as const, attemptNumber: payload.attemptNumber === 1 ? { $in: [1, null] } : payload.attemptNumber,
+    };
+    const snapshot = await attempts.findOne(owner);
+    if (!snapshot) throw new GradeReviewError("This attempt is closed or missing.", 409);
+    const { getRenderedQuestionsForStudent } = await import("./student-questions");
+    const questions = await getRenderedQuestionsForStudent(payload.setId, payload.studentId, {
+      createMissingInstances: false, answerQuestionIds: Object.keys(snapshot.answers),
+    });
+    const question = questions.find(item => item.id === payload.questionId) ??
+      questions.find(item => item.templateId === payload.questionId);
+    if (!question) throw new GradeReviewError("Question not found in this attempt.", 404);
+    const result = await this.runSubmissionSql(payload, question);
+    if (result) {
+      const field = `answers.${payload.questionId}`;
+      const previous = snapshot.answers[payload.questionId];
+      const { feedback, ...resultPreview } = result;
+      const now = new Date().toISOString();
+      const saved = await attempts.updateOne({
+        ...owner, [field]: previous ?? { $exists: false },
+      }, {
+        $set: {
+          [field]: { ...previous, sql: payload.sql, resultPreview, feedback, lastExecutedSql: payload.sql, lastExecutedAt: now,
+            executionCount: (previous?.executionCount ?? 0) + (payload.preview ? 0 : 1) },
+          updatedAt: now,
+        },
+      });
+      if (!saved.matchedCount) throw new GradeReviewError("The answer changed while the query ran. Execute it again.", 409);
+    }
+    return result;
+  }
+
+  private async runSubmissionSql(payload: SqlExecutionRequest, question: Question): Promise<SqlExecutionResponse | null> {
     try {
       console.log('🔵 executeSqlForSubmission called with:', {
         setId: payload.setId,
@@ -787,49 +796,14 @@ export class SubmissionsService {
       
       const startTime = Date.now();
       
-      // Get the question to find the dataset
-      console.log('📝 Looking up question:', payload.questionId);
-      const question = await this.db
-        .collection(COLLECTIONS.QUESTIONS)
-        .findOne({ 
-          $or: [
-            { _id: new ObjectId(payload.questionId) },
-            { id: payload.questionId }
-          ]
-        });
-      
-      if (!question) {
-        console.error('❌ Question not found:', payload.questionId);
-        console.log('Available collections:', await this.db.listCollections().toArray());
-        
-        // Return error feedback instead of null
-        return {
-          columns: [],
-          rows: [],
-          executionMs: Date.now() - startTime,
-          truncated: false,
-          feedback: {
-            questionId: payload.questionId,
-            score: 0,
-            autoNotes: `Question not found (ID: ${payload.questionId}). Please contact your instructor.`,
-            rubricBreakdown: [],
-          },
-        };
-      }
-      
       console.log('✅ Question found:', question.id);
       
       // Get the homework set to find the datasetId
       console.log('📚 Looking up homework set:', payload.setId);
       const homeworkSet = await this.db
         .collection(COLLECTIONS.HOMEWORK_SETS)
-        .findOne({ 
-          $or: [
-            { _id: new ObjectId(payload.setId) },
-            { id: payload.setId }
-          ]
-        });
-      
+        .findOne(buildHomeworkSetLookupQuery(payload.setId));
+
       if (!homeworkSet) {
         console.error('❌ Homework set not found:', payload.setId);
         
@@ -1501,14 +1475,10 @@ export class SubmissionsService {
         initializeExamPrepData();
         console.log('✅ Initialized Exam Prep (הכנה למבחן) tables with sample data using alasql');
       } else if (isExercise3) {
-        // Get or assign student-specific table data
-        const studentTableData = await this.getOrAssignStudentTableData(
-          payload.studentId,
-          payload.setId
-        );
-        
-        // Initialize only student's assigned data
-        const { initializeStudentSpecificData } = await import('./student-data-assignment');
+        const { assignStudentTableData, initializeStudentSpecificData } = await import('./student-data-assignment');
+        const studentTableData = payload.preview && payload.studentId === "student-demo"
+          ? assignStudentTableData(payload.studentId, payload.setId)
+          : await this.getOrAssignStudentTableData(payload.studentId, payload.setId);
         initializeStudentSpecificData(alasql, studentTableData);
         console.log('✅ Initialized Exercise 3 tables with student-specific data using alasql');
       } else if (isHw1 && initializePreviewTableData()) {
@@ -2027,19 +1997,19 @@ export async function getSubmissionForStudent(homeworkSetId: string, studentId: 
   return service.getSubmissionForStudent(homeworkSetId, studentId);
 }
 
-export async function getSubmissionById(submissionId: string): Promise<Submission | null> {
+export async function getSubmissionById(submissionId: string, review = false, scope: SubmissionScope = {}): Promise<Submission | null> {
   const service = await getSubmissionsService();
-  return service.getSubmissionById(submissionId);
+  return service.getSubmissionById(submissionId, review, scope);
 }
 
-export async function getSubmissionSummaries(homeworkSetId: string): Promise<SubmissionSummary[]> {
+export async function getSubmissionSummaries(homeworkSetId: string, cohort?: Set<string>): Promise<SubmissionSummary[]> {
   const service = await getSubmissionsService();
-  return service.getSubmissionSummaries(homeworkSetId);
+  return service.getSubmissionSummaries(homeworkSetId, cohort);
 }
 
-export async function getSubmissionsByHomeworkSet(homeworkSetId: string): Promise<Submission[]> {
+export async function getSubmissionsByHomeworkSet(homeworkSetId: string, review = false, cohort?: Set<string>): Promise<Submission[]> {
   const service = await getSubmissionsService();
-  return service.getSubmissionsByHomeworkSet(homeworkSetId);
+  return service.getSubmissionsByHomeworkSet(homeworkSetId, review, cohort);
 }
 
 export async function saveSubmissionDraft(homeworkSetId: string, payload: SaveSubmissionDraftPayload): Promise<Submission> {
@@ -2056,13 +2026,13 @@ export async function submitSubmission(
   return service.submitSubmission(homeworkSetId, studentId, aiCommitment);
 }
 
-export async function gradeSubmission(submissionId: string, updates: Partial<Submission>): Promise<Submission | null> {
+export async function gradeSubmission(submissionId: string, updates: GradeReviewUpdate): Promise<Submission | null> {
   const service = await getSubmissionsService();
   return service.gradeSubmission(submissionId, updates);
 }
 
 export async function gradeSubmissions(
-  updates: Array<{ submissionId: string; updates: Partial<Submission> }>,
+  updates: Array<{ submissionId: string; updates: GradeReviewUpdate }>,
 ): Promise<Submission[]> {
   const service = await getSubmissionsService();
   return service.gradeSubmissions(updates);
@@ -2078,11 +2048,11 @@ export async function getSubmissionProgress(submissionId: string): Promise<Quest
   return service.getSubmissionProgress(submissionId);
 }
 
-export async function saveMichaelGradeIfSubmitted(
+export async function saveMichaelDraftIfSubmitted(
   submission: Submission,
   answers: Submission["answers"],
   overallScore: number,
 ): Promise<boolean> {
   const service = await getSubmissionsService();
-  return service.saveMichaelGradeIfSubmitted(submission, answers, overallScore);
+  return service.saveMichaelDraftIfSubmitted(submission, answers, overallScore);
 }

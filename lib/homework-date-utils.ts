@@ -50,3 +50,15 @@ export function normalizeHomeworkDateTime(value: string | undefined): string | u
 
   return instant.toISOString();
 }
+
+/** Format an existing instant for a course-time datetime-local field. */
+export function homeworkDateTimeInput(value?: string | null): string {
+  if (!value) return "";
+  const date = new Date(normalizeHomeworkDateTime(value) || "");
+  if (!Number.isFinite(date.getTime())) return "";
+  const format = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: HOMEWORK_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  });
+  return format.format(date).replace(" ", "T");
+}
