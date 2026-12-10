@@ -9,10 +9,10 @@ Add/update these values in `.env.local`:
 ```bash
 OPENAI_API_KEY=your_openai_api_key_here
 OPENAI_API_MODE=responses
-OPENAI_MODEL=gpt-5.4-mini
+OPENAI_MODEL=gpt-6-luna
 OPENAI_VECTOR_STORE_ID=
 OPENAI_VOICE_MODE=chained
-OPENAI_VOICE_RESPONSE_MODEL=gpt-5.4-mini
+OPENAI_VOICE_RESPONSE_MODEL=gpt-6-luna
 OPENAI_VOICE_TRANSCRIPTION_MODEL=gpt-4o-transcribe
 OPENAI_VOICE_TTS_MODEL=gpt-4o-mini-tts
 
@@ -40,7 +40,7 @@ Deprecated variables: `ASSISTANT_ID`, `OPENAI_ASSISTANT_ID`.
 ```bash
 curl -X POST http://localhost:3000/api/responses/runtime \
   -H "Content-Type: application/json" \
-  -d '{"model":"gpt-5.4-mini"}'
+  -d '{"model":"gpt-6-luna"}'
 ```
 
 2. Run validation tests:

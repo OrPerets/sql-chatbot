@@ -228,10 +228,22 @@ export function buildResponseTurnMetadata(params: {
   const model = params.response?.model ? String(params.response.model) : null;
   const normalizedModel = model?.toLowerCase() || "";
   const per1k = MODEL_TOKEN_COST_USD_PER_1K[normalizedModel];
-  const costEstimateUsd =
-    tokenUsage && typeof per1k === "number"
-      ? Number((((tokenUsage.totalTokens || 0) / 1000) * per1k).toFixed(6))
-      : null;
+  let costEstimateUsd: number | null = null;
+  if (tokenUsage && normalizedModel === "gpt-6-luna") {
+    // Standard Responses pricing per million tokens, including cache hits and writes.
+    const details = params.response.usage.input_tokens_details || {};
+    const writes = details.cache_write_tokens_details || {};
+    const cached = tokenUsage.cachedInputTokens || 0;
+    const longWrites = writes.ttl_12h_tokens || 0;
+    const shortWrites = writes.ttl_30m_tokens ?? Math.max(0, (details.cache_write_tokens || 0) - longWrites);
+    const uncached = Math.max(0, tokenUsage.inputTokens - cached - shortWrites - longWrites);
+    const longContext = tokenUsage.inputTokens > 272000;
+    const inputCost = uncached * 0.10 + cached * 0.01 + shortWrites * 0.125 + longWrites * 0.25;
+    const outputCost = tokenUsage.outputTokens * (longContext ? 0.75 : 0.50);
+    costEstimateUsd = Number(((inputCost * (longContext ? 2 : 1) + outputCost) / 1_000_000).toFixed(6));
+  } else if (tokenUsage && typeof per1k === "number") {
+    costEstimateUsd = Number(((tokenUsage.totalTokens / 1000) * per1k).toFixed(6));
+  }
 
   return {
     requestId: params.requestId ?? null,

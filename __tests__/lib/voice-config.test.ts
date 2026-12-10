@@ -25,7 +25,7 @@ describe("voice-config", () => {
   it("defaults to chained production voice mode", () => {
     const config = getDefaultVoiceRuntimeConfig();
     expect(config.mode).toBe("chained");
-    expect(config.chained.responseModel).toBe("gpt-5.4-mini");
+    expect(config.chained.responseModel).toBe("gpt-6-luna");
     expect(config.chained.transcriptionModel).toBe("gpt-4o-transcribe");
     expect(config.chained.ttsModel).toBe("gpt-4o-mini-tts");
   });
