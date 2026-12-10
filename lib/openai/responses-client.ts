@@ -131,7 +131,10 @@ async function buildPayload(params: CreateResponseInput, traceId: string, stream
     payload.text = { format: normalizeTextFormat(params.responseFormat) };
   }
   if (typeof params.reasoning !== "undefined") {
-    payload.reasoning = params.reasoning;
+    const reasoning = params.reasoning as { effort?: string } | null;
+    payload.reasoning = model === "gpt-6-luna" && reasoning?.effort === "minimal"
+      ? { ...reasoning, effort: "low" }
+      : params.reasoning;
   }
 
   if (!params.previousResponseId) {

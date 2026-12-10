@@ -1,7 +1,7 @@
 import { teachingPolicy } from "@/lib/openai/teaching-policy";
 import { NextRequest, NextResponse } from 'next/server';
 import OpenAI from 'openai';
-import { isVoiceFeatureEnabled } from '@/lib/openai/voice-config';
+import { getVoiceRuntimeConfig, isVoiceFeatureEnabled } from '@/lib/openai/voice-config';
 
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
@@ -87,13 +87,13 @@ Respond in JSON format:
 
   try {
     const completion = await openai.chat.completions.create({
-      model: 'gpt-4',
+      model: getVoiceRuntimeConfig().chained.responseModel,
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: JSON.stringify({ query, resultsInfo }) }
       ],
-      temperature: 0.5,
-      max_tokens: 600
+
+      max_completion_tokens: 600
     });
 
     const responseContent = completion.choices[0]?.message?.content;
