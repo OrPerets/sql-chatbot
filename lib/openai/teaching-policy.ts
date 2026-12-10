@@ -19,9 +19,9 @@ const hints = {
   ],
 };
 
-export function homeworkHint(text: string, attempts: number) {
+export function homeworkHint(text: string, attempts: number, languageSample = text) {
   const topic = /join|צירוף|חיבור|⋈/i.test(text) ? "join"
     : /group|having|קיבוץ|הקבצה/i.test(text) ? "groups"
     : /null|חסר/i.test(text) ? "nulls" : "general";
-  return hints[topic][attempts > 0 ? 1 : 0][/[א-ת]/.test(text) ? 1 : 0];
+  return hints[topic][attempts > 0 ? 1 : 0][/[א-ת]/.test(languageSample) ? 1 : 0];
 }
