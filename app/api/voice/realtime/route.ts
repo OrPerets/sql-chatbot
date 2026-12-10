@@ -25,14 +25,14 @@ export async function POST(request: NextRequest) {
         });
         
       case 'configure':
-        const { voice, instructions, mode } = data || {};
+        const { voice, mode } = data || {};
         return NextResponse.json({ 
           success: true,
           config: {
             ...voiceConfig,
             mode: mode === 'realtime_experimental' ? 'realtime_experimental' : voiceConfig.mode,
             voice: voice || voiceConfig.voice,
-            instructions: instructions || voiceConfig.instructions
+            instructions: voiceConfig.instructions
           }
         });
         

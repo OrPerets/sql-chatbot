@@ -2,9 +2,9 @@ name: Frontend Tests
 
 on:
   push:
-    branches: [ main, development ]
+    branches: [ main, development, dev ]
   pull_request:
-    branches: [ main, development ]
+    branches: [ main, development, dev ]
 
 jobs:
   test:
@@ -12,7 +12,7 @@ jobs:
 
     strategy:
       matrix:
-        node-version: [20.x]
+        node-version: [24.x]
 
     steps:
     - uses: actions/checkout@v4

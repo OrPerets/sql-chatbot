@@ -40,6 +40,26 @@ export function PublishHomeworkClient({ setId }: PublishHomeworkClientProps) {
     queryFn: () => getHomeworkQuestions(setId),
   });
 
+  const reportKey = ["assignmentPreflight", setId];
+  const reportPath = `/api/homework/${encodeURIComponent(setId)}/preflight`;
+  const report = useQuery({
+    queryKey: reportKey,
+    queryFn: async () => {
+      const response = await fetch(reportPath, { cache: "no-store" });
+      if (!response.ok) throw Error("טעינת הדוח נכשלה.");
+      return await response.json() as { status: string; started: string; findings: string[] } | null;
+    },
+    refetchInterval: query => query.state.data?.status === "running" ? 1500 : false,
+  });
+  const preflight = useMutation({
+    mutationFn: async () => {
+      const response = await fetch(reportPath, { method: "POST" });
+      if (!response.ok) throw Error("בדיקת המטלה נכשלה.");
+      return response.json();
+    },
+    onSuccess: data => queryClient.setQueryData(reportKey, data),
+  });
+
   const publishMutation = useMutation({
     mutationFn: (published: boolean) => publishHomework(setId, published),
     onSuccess: (data: HomeworkSet) => {
@@ -163,6 +183,17 @@ export function PublishHomeworkClient({ setId }: PublishHomeworkClientProps) {
       )}
 
       <div className={styles.content}>
+        <section className={styles.infoSection}>
+          <h3>בדיקת הפתרונות מול נתוני הדוגמה</h3>
+          <button type="button" disabled={preflight.isPending || report.data?.status === "running"} onClick={() => preflight.mutate()}>
+            {preflight.isPending || report.data?.status === "running" ? "בודק…" : "בדיקת המטלה"}
+          </button>
+          {preflight.isError && <p role="alert">{preflight.error.message}</p>}
+          {report.data?.status === "failed" && <p role="alert">הבדיקה הופסקה. אפשר להריץ שוב.</p>}
+          {report.isError && <p role="alert">{report.error.message}</p>}
+          {report.data?.status === "complete" && <p>דוח מתאריך {new Date(report.data.started).toLocaleString("he-IL")}</p>}
+          {report.data?.status === "complete" && <ul>{report.data.findings.map(item => <li key={item}>{item}</li>)}</ul>}
+        </section>
         <section className={styles.infoSection}>
           <h3>מה יראו הסטודנטים?</h3>
           <div className={styles.fieldRow}>

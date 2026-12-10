@@ -1,3 +1,4 @@
+import { withFixtureEvidence } from "@/lib/grading-fixture";
 import { gradingCohort } from "@/lib/grading-cohort";
 import { gradingAccessError } from "@/lib/grading-access";
 import { NextResponse } from "next/server";
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
       const answer = submission.answers[question.id] ?? (question.templateId ? submission.answers[question.templateId] : undefined);
       if (!answer || !hasAnswerText(answer)) continue;
       const input = buildGradingInput(homework.id, question, answer, homework.homeworkType, additionalGradingInstructions);
-      sample.push({ summary, question, input, sql: getAnswerText(answer) });
+      sample.push({ summary, question, input: await withFixtureEvidence(input, question.datasetId || homework.selectedDatasetId, submission.studentTableData), sql: getAnswerText(answer) });
       if (sample.length === 3) break;
     }
     const results = await Promise.all(sample.map(async ({ summary, question, input, sql }) => ({

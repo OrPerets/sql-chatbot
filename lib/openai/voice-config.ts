@@ -1,3 +1,4 @@
+import { teachingPolicy } from "./teaching-policy";
 import { OPENAI_MODEL_REGISTRY } from "@/lib/openai/model-registry";
 
 export type VoiceRuntimeMode = "chained" | "realtime_experimental";
@@ -61,7 +62,7 @@ export function getVoiceRuntimeConfig(): VoiceRuntimeConfig {
     mode,
     voice: process.env.OPENAI_VOICE_DEFAULT_VOICE?.trim() || DEFAULT_VOICE_RUNTIME_CONFIG.voice,
     instructions:
-      process.env.OPENAI_VOICE_INSTRUCTIONS?.trim() || DEFAULT_VOICE_RUNTIME_CONFIG.instructions,
+      teachingPolicy + "\n" + (process.env.OPENAI_VOICE_INSTRUCTIONS?.trim() || DEFAULT_VOICE_RUNTIME_CONFIG.instructions),
     chained: {
       transcriptionModel:
         process.env.OPENAI_VOICE_TRANSCRIPTION_MODEL?.trim() ||

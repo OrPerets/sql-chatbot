@@ -71,6 +71,7 @@ export function buildRetrievalInstructions(): string {
 
   return `[RETRIEVAL SOURCE OF TRUTH]
 Use file_search when the user asks about course material, assignment requirements, week-specific scope, schema details from uploaded documents, or policy.
+Check that the cited passage identifies the exact document, assignment or workshop the learner named and supports the requested fact. A search hit for a similarly named item is insufficient. When the exact item is absent, say that its answer is unavailable in the accessible course materials. Do not give a value, quote, or citation from a different item as a substitute.
 Treat the following corpus as the only source of truth for retrieved academic content:
 ${corpusText}
 

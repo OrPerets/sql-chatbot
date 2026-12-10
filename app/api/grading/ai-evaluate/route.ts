@@ -1,3 +1,4 @@
+import { withFixtureEvidence } from "@/lib/grading-fixture";
 import { checkGradingCohort } from "@/lib/grading-cohort";
 import { gradingAccessError } from "@/lib/grading-access";
 import { NextResponse } from "next/server";
@@ -54,12 +55,14 @@ export async function POST(request: Request) {
       const question = questions.find(q => q.id === questionId) ?? questions.find(q => q.templateId === questionId);
       if (!question) throw new Error("An attempted answer could not be matched to its assigned question.");
       const input = buildGradingInput(homework.id, question, answer, homework.homeworkType, additionalGradingInstructions);
-      return { ...input, questionId };
+      return { ...input, questionId, datasetId: question.datasetId || homework.selectedDatasetId };
     });
 
     const results: AIGradingResult[] = [];
     for (let start = 0; start < inputs.length; start += 5) {
-      results.push(...await Promise.all(inputs.slice(start, start + 5).map(input => evaluateAnswer(input))));
+      results.push(...await Promise.all(inputs.slice(start, start + 5).map(async ({ datasetId, ...input }) =>
+        evaluateAnswer(await withFixtureEvidence(input, datasetId, submission.studentTableData)),
+      )));
     }
     const { answers, overallScore } = makeGradedAnswers(submission, results, inputs);
     if (!await saveMichaelDraftIfSubmitted(submission, answers, overallScore)) {

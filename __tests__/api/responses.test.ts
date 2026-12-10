@@ -2,6 +2,9 @@
  * @jest-environment node
  */
 
+const mockActor = jest.fn();
+const mockOwnsChat = jest.fn();
+jest.mock("@/lib/chat-access", () => ({ chatActor: (...args: any[]) => mockActor(...args), ownsChat: (...args: any[]) => mockOwnsChat(...args) }));
 const mockCreateResponse = jest.fn();
 const mockGetOrCreateVectorStoreId = jest.fn();
 const mockGetCoinsConfig = jest.fn();
@@ -64,6 +67,7 @@ jest.mock("@/lib/chat", () => ({
 
 jest.mock("@/app/openai", () => ({
   openai: {
+    responses: { retrieve: jest.fn(async () => null) },
     files: {
       create: jest.fn(),
     },
@@ -80,6 +84,8 @@ describe("Responses API routes", () => {
 
   beforeEach(() => {
     process.env = { ...originalEnv };
+    mockActor.mockResolvedValue({ id: "student@example.com", email: "student@example.com", identifiers: ["student@example.com"] });
+    mockOwnsChat.mockResolvedValue(true);
     mockCreateResponse.mockReset();
     mockGetOrCreateVectorStoreId.mockReset();
     mockGetCoinsConfig.mockReset();
@@ -255,7 +261,7 @@ describe("Responses API routes", () => {
       canonicalStateStrategy: "previous_response_id",
       sessionId: "sess_test_1",
       responseId: "resp_final_1",
-      previousResponseId: "resp_prev_1",
+      previousResponseId: null,
       store: true,
       truncation: "auto",
       promptCacheKey: "michael:main:chat:direct:text",
@@ -314,7 +320,7 @@ describe("Responses API routes", () => {
     expect(mockCreateResponse.mock.calls[0][0].extraInstructions).toContain("JOIN logic");
   });
 
-  it("prefers metadata student_id over userEmail for main-chat personalization preload", async () => {
+  it("ignores client student_id and uses authenticated identity for main-chat personalization preload", async () => {
     mockGetOrCreateVectorStoreId.mockResolvedValue(null);
     mockCreateResponse.mockResolvedValue({
       id: "resp_personal_2",
@@ -343,7 +349,7 @@ describe("Responses API routes", () => {
     expect(response.status).toBe(200);
     expect(payload.outputText).toBe("אתה מתקשה בעיקר ב-JOIN.");
     expect(mockGetStudentPersonalizationBundle).toHaveBeenCalledWith({
-      studentId: "student_123",
+      studentId: "student@example.com",
       homeworkSetId: undefined,
       questionId: undefined,
     });
@@ -861,8 +867,8 @@ describe("Responses API routes", () => {
     expect(response.status).toBe(200);
     expect(mockGetChatMessages).toHaveBeenCalledWith("chat_123");
     expect(mockCreateResponse.mock.calls[0][0].fallbackInput).toEqual([
-      { role: "user", content: [{ type: "input_text", text: "מה מותר בשבוע 3?" }] },
-      { role: "assistant", content: [{ type: "input_text", text: "בשבוע 3 מותר JOIN בסיסי." }] },
+      { role: "user", content: "מה מותר בשבוע 3?" },
+      { role: "assistant", content: "בשבוע 3 מותר JOIN בסיסי." },
       { role: "user", content: [{ type: "input_text", text: "תזכיר לי גם מה יש בעמודות" }] },
     ]);
   });
@@ -981,7 +987,8 @@ describe("Responses API routes", () => {
     expect(mockCreateResponse).toHaveBeenCalledTimes(1);
   });
 
-  it("returns 400 when main chat billing is enabled and userEmail is missing", async () => {
+  it("requires a signed-in billing identity when coins are enabled", async () => {
+    mockActor.mockResolvedValue(null);
     mockGetCoinsConfig.mockResolvedValue({
       sid: "admin",
       status: "ON",

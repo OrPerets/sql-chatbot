@@ -113,6 +113,8 @@ export interface Feedback {
   instructorNotesSource?: "instructor" | "michael";
   scoreAdjustment?: FeedbackScoreAdjustment;
   michaelEvaluation?: {
+    fixtureEvidence?: string;
+    deductions?: Array<{ criterion: string; excerpt: string | null; reason: string }>;
     score: number;
     comment: string;
     confidence: number;

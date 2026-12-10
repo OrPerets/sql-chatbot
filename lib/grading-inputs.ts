@@ -52,7 +52,7 @@ export function makeMichaelFeedback(
     instructorNotesSource: keepInstructor ? "instructor" : "michael",
     rubricBreakdown: result.rubricBreakdown ?? [],
     ...(result.scoreAdjustment && { scoreAdjustment: result.scoreAdjustment }),
-    michaelEvaluation: { score: originalScore, comment, confidence: result.confidence, ...result.breakdown },
+    michaelEvaluation: { score: originalScore, comment, confidence: result.confidence, ...(result.deductions && { deductions: result.deductions }), ...(result.fixtureEvidence && { fixtureEvidence: result.fixtureEvidence }), ...result.breakdown },
   };
 }
 

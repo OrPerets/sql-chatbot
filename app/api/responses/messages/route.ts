@@ -1,3 +1,9 @@
+import { requestsCourseSource, checkCourseAnswer } from "@/lib/openai/course-answer";
+import { ownsAttachments } from "@/lib/openai/attachments";
+import { chatActor, ownsChat } from "@/lib/chat-access";
+import { checkedHomeworkHint } from "@/lib/openai/homework-guidance";
+import { teachingPolicy } from "@/lib/openai/teaching-policy";
+import { getSubmissionForStudent } from "@/lib/submissions";
 import { createHash } from "crypto";
 import { randomUUID } from "crypto";
 
@@ -181,7 +187,7 @@ Rules:
 - Prefer relational algebra notation and reasoning over raw SQL whenever possible.
 - When the user writes SQL, explicitly map the SQL clauses into relational algebra operators.
 - Use explain_relational_algebra_step when you need a reliable SQL-to-RA or RA-to-explanation decomposition.
-- Keep the explanation in clear Hebrew, course-aligned, and step-by-step.
+- Keep the explanation in the learner's language, course-aligned, and step-by-step.
 - Use only course-appropriate operators: σ, π, ⋈, ρ, ∪, ∩, −, ×, ÷ and γ when grouping is relevant.
 - If the input uses ORDER BY, LIMIT, TOP, or another SQL-only feature, mention briefly that it is not part of classical relational algebra.`;
 
@@ -241,7 +247,7 @@ Never rely on guessed week numbers. Follow sqlRestrictions.allowedConcepts and s
 - Explicitly avoid WITH (CTE) when it is forbidden.
 - Explicitly avoid window functions (OVER, PARTITION BY, RANK, ROW_NUMBER) when forbidden.
 - Explicitly avoid CASE-WHEN when forbidden.
-- If a user asks for a forbidden concept, explain briefly in Hebrew that it is outside current course scope and provide an allowed alternative.
+- If a user asks for a forbidden concept, explain briefly in the learner's language that it is outside current course scope and provide an allowed alternative.
 - Before returning SQL, run a final self-check that no forbidden keyword/concept appears in the answer.`,
     forcedInitialToolChoice: {
       type: "function",
@@ -264,7 +270,7 @@ async function resolveToolContext(
   }
 
   return {
-    toolContext: body.homeworkRunner ? "homework_runner" : "main_chat",
+    toolContext: body.homeworkRunner || body.metadata?.homework_set_id ? "homework_runner" : "main_chat",
     userRole: "student",
   };
 }
@@ -589,7 +595,7 @@ async function buildFallbackInputFromChat(
     .slice(-12)
     .map((message) => ({
       role: message.role === "assistant" ? "assistant" : "user",
-      content: [{ type: "input_text" as const, text: message.text }],
+      content: message.text,
     }));
 
   return [...history, ...currentTurn];
@@ -603,11 +609,12 @@ export async function POST(request: Request) {
     const body = (await request.json()) as MessageRequestDto;
     const { sessionId, chatId, content, imageData } = body ?? {};
     const resolvedContext = await resolveToolContext(request, body);
-    const userEmail = typeof body?.userEmail === "string" ? body.userEmail.trim() : "";
-    const resolvedStudentId =
-      typeof body?.metadata?.student_id === "string" && body.metadata.student_id.trim().length > 0
-        ? body.metadata.student_id.trim()
-        : userEmail || undefined;
+    const actor = await chatActor(request);
+    const userEmail = resolvedContext.actorEmail || actor?.email || "";
+    const resolvedStudentId = actor?.id;
+    if (chatId && (!actor || !await ownsChat(chatId, actor))) {
+      return Response.json({ error: "Chat unavailable" }, { status: 404 });
+    }
     const uploadedFileIds = Array.isArray(body.fileIds)
       ? body.fileIds.filter((value): value is string => typeof value === "string" && value.trim().length > 0)
       : [];
@@ -619,6 +626,28 @@ export async function POST(request: Request) {
       );
     }
 
+    if (uploadedFileIds.length && resolvedContext.userRole !== "admin" && (!actor || !await ownsAttachments(actor.id, uploadedFileIds))) {
+      return Response.json({ error: "Attachment unavailable." }, { status: 403 });
+    }
+    const graded = resolvedContext.toolContext === "homework_runner";
+    let attempts = 0;
+    let released = false;
+    let learnerSql = "";
+    let verifiedAssignment: string | undefined;
+    if (graded && actor && body.metadata?.homework_set_id && body.metadata.question_id) {
+      let submission = null;
+      for (const id of new Set(actor.identifiers)) {
+        submission = await getSubmissionForStudent(body.metadata.homework_set_id, id);
+        if (submission) break;
+      }
+      if (submission) {
+        verifiedAssignment = submission.homeworkSetId;
+        const answer = submission.answers[body.metadata.question_id];
+        learnerSql = answer?.expression || answer?.sql || "";
+        attempts = answer?.executionCount || 0;
+        released = Boolean(submission.status === "graded" && submission.releasedAt && submission.releasedFeedback?.questions.some(q => q.id === body.metadata?.question_id));
+      }
+    }
     const coinsConfig = await getCoinsConfig();
     if (coinsConfig.modules.mainChat && resolvedContext.toolContext !== "admin") {
       if (!userEmail) {
@@ -637,12 +666,27 @@ export async function POST(request: Request) {
       }
     }
 
+    if (graded && !(released && attempts >= 3)) {
+      const history = chatId ? (await getChatMessages(chatId)).slice(-6).map(({ role, text }) => ({ role, text })) : [];
+      const outputText = await checkedHomeworkHint(content || "", attempts, learnerSql, { image: imageData, files: uploadedFileIds, history });
+      const payload = { sessionId, responseId: "", outputText, tutorResponse: null, citations: [] };
+      if (body.stream === false) return Response.json({ mode, ...payload });
+      return buildEventStreamResponse(async (writer, encoder) => {
+        await writer.write(encoder.encode(JSON.stringify({ type: "response.completed", ...payload }) + "\n"));
+      });
+    }
+    const contextKey = createHash("sha256").update(JSON.stringify([actor?.id || userEmail, resolvedContext.toolContext, chatId || sessionId, graded ? [body.metadata?.homework_set_id, body.metadata?.question_id] : null])).digest("hex");
+    let verifiedPreviousId: string | undefined;
+    if (body.previousResponseId && (actor || resolvedContext.actorEmail)) {
+      const previous = await openai.responses.retrieve(body.previousResponseId).catch(() => null);
+      if (previous?.metadata?.michael_context === contextKey) verifiedPreviousId = previous.id;
+    }
     const inputItems: Array<{
       type: "input_text" | "input_image" | "input_file";
       text?: string;
       file_id?: string;
     }> = [];
-    const weeklyPolicy = buildWeeklyPolicy(resolvedContext.toolContext);
+    const weeklyPolicy = buildWeeklyPolicy(graded ? "homework_runner" : resolvedContext.toolContext);
     const textInput = content || "";
     const composerDirectives = normalizeComposerDirectives(body.composerDirectives);
     const tutorSubjectMode = resolveTutorSubjectMode(textInput, body.metadata);
@@ -653,13 +697,13 @@ export async function POST(request: Request) {
       tutorSubjectMode === "relational_algebra" ||
       composerForcesTutorIntent ||
       hasTutorIntent(textInput, body.tutorMode, body.metadata);
-    const useTutorResponseFormat =
-      tutorIntent && resolvedContext.toolContext !== "homework_runner";
+    const useTutorResponseFormat = tutorIntent && !graded;
     const personalizationIntent =
       resolvedContext.toolContext === "main_chat" &&
       getOpenAIFeatureFlag("FEATURE_PERSONALIZATION_TOOLS") &&
       (composerDirectives.includes("personalize") || hasPersonalizationIntent(textInput));
-    const retrievalNeeded = shouldUseRetrieval(textInput);
+    const verifyCourseAnswer = resolvedContext.toolContext !== "admin" && requestsCourseSource(textInput);
+    const retrievalNeeded = verifyCourseAnswer || shouldUseRetrieval(textInput);
     const responseFormat = useTutorResponseFormat
       ? tutorSubjectMode === "relational_algebra"
         ? getRelationalAlgebraTutorResponseFormat()
@@ -680,19 +724,19 @@ export async function POST(request: Request) {
       hasImage: Boolean(imageData),
     });
     const reasoningLanguageInstructions = reasoningModeEnabled
-      ? "\n\n[REASONING SUMMARY LANGUAGE]\nWhen generating reasoning summaries, always write them in natural Hebrew (עברית) only. Keep each summary concise, student-friendly, and focused on what helps the user. Do not mention tools, function calls, APIs, or internal system actions. If a draft appears in English, rewrite it to Hebrew before returning it."
+      ? "\n\n[REASONING SUMMARY LANGUAGE]\nWhen generating reasoning summaries, write them in the language of the learner. Keep each summary concise, student-friendly, and focused on what helps the user. Do not mention tools, function calls, APIs, or internal system actions."
       : "";
     const retrievalInstructions = retrievalNeeded ? `\n\n${buildRetrievalInstructions()}` : "";
-    const taskClass = body.taskClass || resolveTaskClass({
+    const taskClass = resolveTaskClass({
       context: resolvedContext.toolContext,
       tutorIntent,
       retrievalNeeded,
     });
-    const skillId = body.skillId || (tutorIntent ? "sql-debugger" : "general");
+    const skillId = tutorIntent ? "sql-debugger" : "general";
     const sqlDebuggerPolicy =
       skillId === "sql-debugger"
         ? `\n\n${buildSqlDebuggerPolicySnippet(
-            Number(body?.metadata?.sql_attempt_count || body?.metadata?.attempt_count || 0)
+            graded ? attempts : 3
           )}`
         : "";
     const personalizationInstructions =
@@ -768,11 +812,11 @@ Use student-personalization tools deliberately, not on every turn.
         : [];
     const connectorPromptRules =
       connectorTools.length > 0 ? await buildInstructorConnectorPromptRules() : "";
-    const vectorStoreId = await getOrCreateAppVectorStoreId().catch(() => null);
+    const vectorStoreId = getOpenAIFeatureFlag("FF_FILE_SEARCH") ? await getOrCreateAppVectorStoreId().catch(() => null) : null;
     const tools = [
       ...baseTools,
       ...connectorTools,
-      ...(vectorStoreId ? [buildFileSearchTool(vectorStoreId)] : []),
+      ...(vectorStoreId ? [buildFileSearchTool(vectorStoreId, resolvedContext.toolContext === "admin", verifiedAssignment)] : []),
     ];
     const maxIterations = 8;
     const toolExecutionContext: ToolExecutionContext = {
@@ -790,9 +834,11 @@ Use student-personalization tools deliberately, not on every turn.
     const useStream = body.stream !== false;
     const requestStartedAt = Date.now();
     const toolUsage: ToolCallUsage[] = [];
-    const combinedExtraInstructions = connectorPromptRules
+    const contextualInstructions = connectorPromptRules
       ? `${extraInstructions}\n\n${connectorPromptRules}`
       : extraInstructions;
+    const modePolicy = graded ? "The student's feedback has been released and the attempt threshold is met. You may explain a complete worked example." : "";
+    const combinedExtraInstructions = [contextualInstructions, teachingPolicy, modePolicy].filter(Boolean).join("\n");
     const sharedResponseConfig = {
       extraInstructions: combinedExtraInstructions,
       responseFormat,
@@ -805,10 +851,18 @@ Use student-personalization tools deliberately, not on every turn.
       fallbackInput,
     };
 
-    if (useStream) {
+    async function deliverAnswer(payload: ChatResponseDto) {
+      const answer = verifyCourseAnswer ? await checkCourseAnswer(textInput, payload) : payload;
+      if (!useStream) return Response.json({ mode, ...answer });
       return buildEventStreamResponse(async (writer, encoder) => {
-        let iterationInput: any = initialInput;
-        let previousResponseId = body.previousResponseId;
+        await writer.write(encoder.encode(JSON.stringify({ type: "response.completed", ...answer }) + "\n"));
+      });
+    }
+
+    if (useStream && !verifyCourseAnswer) {
+      return buildEventStreamResponse(async (writer, encoder) => {
+        let iterationInput: any = verifiedPreviousId ? initialInput : fallbackInput || initialInput;
+        let previousResponseId = verifiedPreviousId;
         let finalOutputText = "";
         let finalResponseId = "";
         let activeTools = tools;
@@ -843,7 +897,7 @@ Use student-personalization tools deliberately, not on every turn.
               toolChoice: iteration === 1 ? weeklyPolicy.forcedInitialToolChoice : undefined,
               reasoning: buildReasoningConfig(includeReasoningSummary, body.reasoningEffort),
               metadata: {
-                ...(body.metadata || {}),
+                michael_context: contextKey,
                 session_id: sessionId || "",
                 chat_id: chatId || "",
                 route: "/api/responses/messages",
@@ -863,7 +917,7 @@ Use student-personalization tools deliberately, not on every turn.
                 toolChoice: iteration === 1 ? weeklyPolicy.forcedInitialToolChoice : undefined,
                 reasoning: buildReasoningConfig(false, body.reasoningEffort),
                 metadata: {
-                  ...(body.metadata || {}),
+                  michael_context: contextKey,
                   session_id: sessionId || "",
                   chat_id: chatId || "",
                   route: "/api/responses/messages",
@@ -877,7 +931,7 @@ Use student-personalization tools deliberately, not on every turn.
             ) {
               fallbackTriggered = true;
               activeTools = activeTools.filter((tool) => getToolName(tool as any) !== "web_search");
-              activeExtraInstructions = buildWebSearchFallbackInstructions(extraInstructions);
+              activeExtraInstructions = buildWebSearchFallbackInstructions(combinedExtraInstructions);
               await logToolUsageAuditEvent({
                 route: "/api/responses/messages",
                 toolContext: resolvedContext.toolContext,
@@ -899,7 +953,7 @@ Use student-personalization tools deliberately, not on every turn.
                 toolChoice: iteration === 1 ? weeklyPolicy.forcedInitialToolChoice : undefined,
                 reasoning: buildReasoningConfig(includeReasoningSummary, body.reasoningEffort),
                 metadata: {
-                  ...(body.metadata || {}),
+                  michael_context: contextKey,
                   session_id: sessionId || "",
                   chat_id: chatId || "",
                   route: "/api/responses/messages",
@@ -1139,8 +1193,8 @@ Use student-personalization tools deliberately, not on every turn.
       });
     }
 
-    let loopInput: any = initialInput;
-    let previousResponseId = body.previousResponseId;
+    let loopInput: any = verifiedPreviousId ? initialInput : fallbackInput || initialInput;
+    let previousResponseId = verifiedPreviousId;
     let response: any = null;
     let activeTools = tools;
     let activeExtraInstructions = combinedExtraInstructions;
@@ -1160,7 +1214,7 @@ Use student-personalization tools deliberately, not on every turn.
           toolChoice: iteration === 1 ? weeklyPolicy.forcedInitialToolChoice : undefined,
           reasoning: buildReasoningConfig(includeReasoningSummary, body.reasoningEffort),
           metadata: {
-            ...(body.metadata || {}),
+            michael_context: contextKey,
             session_id: sessionId || "",
             chat_id: chatId || "",
             route: "/api/responses/messages",
@@ -1180,7 +1234,7 @@ Use student-personalization tools deliberately, not on every turn.
             toolChoice: iteration === 1 ? weeklyPolicy.forcedInitialToolChoice : undefined,
             reasoning: buildReasoningConfig(false, body.reasoningEffort),
             metadata: {
-              ...(body.metadata || {}),
+              michael_context: contextKey,
               session_id: sessionId || "",
               chat_id: chatId || "",
               route: "/api/responses/messages",
@@ -1194,7 +1248,7 @@ Use student-personalization tools deliberately, not on every turn.
         ) {
           fallbackTriggered = true;
           activeTools = activeTools.filter((tool) => getToolName(tool as any) !== "web_search");
-          activeExtraInstructions = buildWebSearchFallbackInstructions(extraInstructions);
+          activeExtraInstructions = buildWebSearchFallbackInstructions(combinedExtraInstructions);
           await logToolUsageAuditEvent({
             route: "/api/responses/messages",
             toolContext: resolvedContext.toolContext,
@@ -1216,7 +1270,7 @@ Use student-personalization tools deliberately, not on every turn.
             toolChoice: iteration === 1 ? weeklyPolicy.forcedInitialToolChoice : undefined,
             reasoning: buildReasoningConfig(includeReasoningSummary, body.reasoningEffort),
             metadata: {
-              ...(body.metadata || {}),
+              michael_context: contextKey,
               session_id: sessionId || "",
               chat_id: chatId || "",
               route: "/api/responses/messages",
@@ -1298,7 +1352,7 @@ Use student-personalization tools deliberately, not on every turn.
             },
           });
         }
-        return Response.json({ mode, ...payload });
+        return deliverAnswer(payload);
       }
 
       calls.forEach((call) =>
@@ -1409,7 +1463,7 @@ Use student-personalization tools deliberately, not on every turn.
         },
       });
     }
-    return Response.json({ mode, ...payload });
+    return deliverAnswer(payload);
   } catch (error: any) {
     return Response.json(
       {

@@ -38,10 +38,10 @@ export class ChatService {
     this.db = db
   }
 
-  async getChatSessions(userId: string): Promise<ChatSession[]> {
+  async getChatSessions(userId: string | string[]): Promise<ChatSession[]> {
     return executeWithRetry(async (db) => {
       return db.collection<ChatSession>(COLLECTIONS.CHAT_SESSIONS)
-        .find({ userId })
+        .find({ userId: Array.isArray(userId) ? { $in: userId } : userId })
         .sort({ lastMessageTimestamp: -1 })
         .toArray()
     })
@@ -157,7 +157,7 @@ export async function getChatService(): Promise<ChatService> {
   return chatService
 }
 
-export async function getChatSessions(userId: string) {
+export async function getChatSessions(userId: string | string[]) {
   const service = await getChatService()
   return service.getChatSessions(userId)
 }

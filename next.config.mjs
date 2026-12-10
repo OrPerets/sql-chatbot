@@ -8,6 +8,11 @@ const isProduction = process.env.NODE_ENV === 'production';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  outputFileTracingIncludes: {
+    "/api/responses/messages": ["./lib/sql-fixture-worker.cjs", "./node_modules/sql.js/dist/sql-asm.js"],
+    "/api/homework/*/preflight": ["./lib/sql-fixture-worker.cjs", "./node_modules/sql.js/dist/sql-asm.js"],
+    "/api/grading/*": ["./lib/sql-fixture-worker.cjs", "./node_modules/sql.js/dist/sql-asm.js"],
+  },
   outputFileTracingRoot: __dirname,
   allowedDevOrigins: ['localhost', '127.0.0.1', '10.0.0.8'],
   // Security headers for production

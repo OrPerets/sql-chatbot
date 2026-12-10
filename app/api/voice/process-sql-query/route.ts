@@ -1,3 +1,4 @@
+import { teachingPolicy } from "@/lib/openai/teaching-policy";
 import { NextRequest, NextResponse } from 'next/server';
 import OpenAI from 'openai';
 import { isVoiceFeatureEnabled } from '@/lib/openai/voice-config';
@@ -49,11 +50,8 @@ async function processVoiceQuery(
   responseText: string;
 }> {
   
-  const systemPrompt = `You are Michael, an expert SQL tutor. A student has spoken to you with a voice query. 
+  const systemPrompt = `${teachingPolicy} A student has spoken to you with a voice query.
 
-Context: ${context || 'General SQL assistance'}
-Intent: ${intent}
-Student's spoken query: "${transcript}"
 
 Your task is to:
 1. Understand what the student is asking about SQL
@@ -83,7 +81,7 @@ Respond in JSON format:
       model: 'gpt-4',
       messages: [
         { role: 'system', content: systemPrompt },
-        { role: 'user', content: transcript }
+        { role: 'user', content: JSON.stringify({ transcript, context, intent }) }
       ],
       temperature: 0.7,
       max_tokens: 500

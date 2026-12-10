@@ -23,7 +23,7 @@ export type RubricGraderInput = {
 export type RubricGraderResult = {
   success: true;
   totalScore: number;
-  confidence: number;
+  confidence: null;
   reviewRequired: boolean;
   reviewReason?: string;
   scores: RubricScore[];
@@ -84,12 +84,6 @@ export function gradeWithRubric(input: RubricGraderInput): RubricGraderResult {
     (sum, score) => sum + score.score * (Math.max(0, score.weight) / totalWeight),
     0
   );
-  const confidenceSignals = scores.map((score) => score.score);
-  const confidence = Math.round(
-    (confidenceSignals.reduce((sum, signal) => sum + signal, 0) / Math.max(1, confidenceSignals.length)) * 100
-  );
-  const reviewRequired = confidence < 55;
-
   const correctionGuidance = scores
     .filter((score) => score.score < 0.7)
     .map((score) => `Improve ${score.label}: directly address rubric criteria with concrete SQL evidence.`);
@@ -97,9 +91,9 @@ export function gradeWithRubric(input: RubricGraderInput): RubricGraderResult {
   return {
     success: true,
     totalScore: Number(totalScore.toFixed(3)),
-    confidence,
-    reviewRequired,
-    reviewReason: reviewRequired ? "Low confidence rubric match; manual review required." : undefined,
+    confidence: null,
+    reviewRequired: true,
+    reviewReason: "Keyword coverage requires instructor verification against the submitted work.",
     scores,
     correctionGuidance,
   };

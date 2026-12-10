@@ -11,6 +11,7 @@ import type { FeedbackEntry, FeedbackScoreAdjustment, Question } from '@/app/hom
 
 export interface AIGradingInput {
   questionId: string
+  fixtureEvidence?: string
   gradingProfile?: 'sql-correctness-readability'
   gradingPolicy?: Question['gradingPolicy']
   questionPrompt: string
@@ -32,6 +33,8 @@ export interface AIGradingInput {
 export interface AIGradingResult {
   questionId: string
   score: number           // Suggested score (0 to maxPoints)
+  fixtureEvidence?: string
+  deductions?: Array<{ criterion: string; excerpt: string | null; reason: string }>
   comment: string         // Hebrew deduction explanation, empty for full credit
   confidence: number      // 0-100 confidence level
   rubricBreakdown?: FeedbackEntry[]
@@ -111,6 +114,16 @@ async function evaluateOriginalAnswer(input: AIGradingInput): Promise<AIGradingR
   const points = { type: 'number', description: 'Points earned on the stated point scale.' }
   const percent = { type: 'integer', description: 'Whole percentage from 0 to 100. Use 100 for complete and 95 for ninety-five percent.' }
   const properties = {
+    deductions: {
+      type: 'array', items: {
+        type: 'object', additionalProperties: false, required: ['criterion', 'excerpt', 'reason'],
+        properties: {
+          criterion: { type: 'string', description: 'Configured rubric criterion ID, or correctness when no rubric is configured.' },
+          excerpt: { type: ['string', 'null'], description: 'Exact short quotation from the submitted answer. Use null for an omission.' },
+          reason: { type: 'string', description: 'Brief Hebrew explanation of this deduction based on the available evidence.' }
+        }
+      }
+    },
     comment: { type: 'string' },
     confidence: percent,
     queryCorrectness: percent,
@@ -120,7 +133,7 @@ async function evaluateOriginalAnswer(input: AIGradingInput): Promise<AIGradingR
   const response = await openai.chat.completions.create({
     model: input.gradingProfile ? 'gpt-4.1-2025-04-14' : getModelForRole('aiGrading'),
     temperature: 0,
-    max_completion_tokens: 600,
+    max_completion_tokens: 1400,
     messages: [
       { role: 'system', content: input.answerType === 'relational_algebra' ? buildRelationalAlgebraSystemPrompt() : buildSqlSystemPrompt() },
       { role: 'user', content: buildEvaluationPrompt(input, rubric) }
@@ -155,9 +168,18 @@ async function evaluateOriginalAnswer(input: AIGradingInput): Promise<AIGradingR
   } else {
     score = numericAward(values.score, input.maxPoints, 'score')
   }
+  const deductions = Array.isArray(values.deductions) ? values.deductions.flatMap(item => {
+    if (!item || typeof item.criterion !== 'string' || typeof item.reason !== 'string' || !item.reason.trim()) return [];
+    const criterion = input.rubricCriteria.find(c => c.id === item.criterion);
+    if (input.rubricCriteria.length && !criterion) return [];
+    const excerpt = typeof item.excerpt === 'string' && item.excerpt && input.studentSql.includes(item.excerpt) ? item.excerpt : null;
+    return [{ criterion: criterion?.label || 'נכונות', excerpt, reason: item.reason }];
+  }) : [];
   return {
     questionId: input.questionId,
     score,
+    ...(score < input.maxPoints && deductions.length && { deductions }),
+    ...(input.fixtureEvidence && { fixtureEvidence: input.fixtureEvidence }),
     comment: michaelGradingComment(score, input.maxPoints, values.comment),
     confidence: percentage(values.confidence, 'confidence'),
     breakdown: {
@@ -221,12 +243,14 @@ function buildEvaluationPrompt(input: AIGradingInput, rubric?: CorrectnessStyleR
       ? `Saved result preview: ${preview.rows.length} row(s) in this preview. Columns: ${JSON.stringify(preview.columns)}. First five rows: ${JSON.stringify(preview.rows.slice(0, 5))}`
       : 'No saved result preview is available. Evaluate the SQL itself.')
   }
+  if (input.fixtureEvidence) sections.push("Independent SQLite preview fixture check: " + input.fixtureEvidence +
+    ". This is sample evidence only. Tie each deduction to a rubric criterion and a submitted clause. Cite observed row differences only when verified. Missing evidence or dialect differences alone never justify a deduction.")
   if (rubric) {
     sections.push(`Award correctnessPoints out of ${input.maxPoints * rubric.correctness.weight / 100} for satisfying the actual question and stylePoints out of ${input.maxPoints * rubric.style.weight / 100} for readability and appropriate use of functions. Use the assignment-specific point allocations when supplied. Do not deduct twice for the same fault. Return only these two point awards; the application adds them. Explain the material reason for each deduction in the comment.`)
   } else {
     sections.push('Use the configured rubric weights and maximum to award the score.')
   }
-  sections.push('Give confidence, queryCorrectness and outputCorrectness as whole percentages from 0 to 100. For a fully correct answer use 100 for each correctness percentage. A confident evaluation is typically 90–100, including for an incorrect answer. Return an empty comment for full credit. If points were deducted, briefly explain in Hebrew precisely which submitted clause, value, expression or omission caused the deduction and what the question required. Each stated reason must correspond to points actually deducted.')
+  sections.push('Give confidence, queryCorrectness and outputCorrectness as whole percentages from 0 to 100. For a fully correct answer use 100 for each correctness percentage. A confident evaluation is typically 90–100, including for an incorrect answer. Return an empty comment for full credit. If points were deducted, briefly explain in Hebrew precisely which submitted clause, value, expression or omission caused the deduction and what the question required. Each stated reason must correspond to points actually deducted. Fill deductions with the corresponding criterion and a short exact quote from the student answer, or null for a missing clause. Use an empty list for full credit.')
   return sections.join('\n\n')
 }
 

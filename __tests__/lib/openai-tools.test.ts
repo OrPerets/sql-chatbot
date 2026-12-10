@@ -59,6 +59,7 @@ describe("openai tool catalog", () => {
     const toolNames = getToolSchemas({ context: "main_chat" }).map((tool) => getToolName(tool));
 
     expect(toolNames).toEqual([
+      "join_counterexample",
       "get_course_week_context",
       "get_database_schema",
       "execute_sql_query",

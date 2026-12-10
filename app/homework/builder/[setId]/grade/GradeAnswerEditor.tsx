@@ -82,6 +82,13 @@ export default function GradeAnswerEditor({ question, title, answer, algebra, sc
         </div>
         {text.trim() ? <pre className={ui.code} dir="ltr" tabIndex={0}><code>{algebra ? text : <SqlSource text={text} />}</code></pre> :
           <p className={ui.noAnswer}>{t("builder.grade.noResponse")}</p>}
+        {michael?.deductions?.length ? <ul>{michael.deductions.map((item, i) =>
+          <li key={i}><strong>{item.criterion}</strong> {item.excerpt && <code dir="ltr">{item.excerpt}</code>} {item.reason}</li>
+        )}</ul> : null}
+        {michael?.fixtureEvidence && <details className={ui.disclosure}>
+          <summary>{he ? "בדיקת הפלט על נתוני הדוגמה" : "Preview fixture comparison"}</summary>
+          <p dir="auto">{michael.fixtureEvidence}</p>
+        </details>}
         <GradeOutputEvidence question={question} answer={answer}/>
         {(executionNote || answer?.executionCount || answer?.lastExecutedAt) ? (
           <details className={ui.disclosure}>

@@ -1,3 +1,4 @@
+import { joinCounterexample } from "./join-counterexample";
 import { demoDatabase } from "@/app/visualizer/mock-schema";
 import type { SqlResultRow } from "@/app/homework/types";
 import { getCurrentWeekContextNormalized, getWeekContextByNumberNormalized } from "@/lib/content";
@@ -637,6 +638,14 @@ export const TOOL_USAGE_LOGGING_PLAN = {
 
 const TOOL_CATALOG: ToolCatalogEntry[] = [
   {
+    schema: { type: "function", name: "join_counterexample",
+      description: "Run a verified example comparing INNER and LEFT JOIN, including duplicate matches and an unmatched customer. Use for row prediction or join debugging.",
+      parameters: { type: "object", properties: { student_sql: { type: "string", description:
+        "Optional learner query against customers(id,name) and orders(id,customer_id) for the task of listing every customer name and order id. Omit when their query uses a different schema." } }, additionalProperties: false }, strict: true },
+    lifecycle: "production", enabledContexts: ["main_chat", "voice", "admin"],
+    allowedRoles: ["student", "instructor", "admin"], rolloutPhase: "general_availability", loggingSensitivity: "standard",
+  },
+  {
     schema: getCourseWeekContextTool,
     lifecycle: "production",
     enabledContexts: ["main_chat", "homework_runner", "admin", "voice"],
@@ -795,7 +804,7 @@ const TOOL_CATALOG: ToolCatalogEntry[] = [
     loggingSensitivity: "restricted",
     featureFlag: "FF_SKILL_RUBRIC_GRADER",
     statusNote:
-      "Structured rubric grading for assignment review workflows with confidence-based escalation.",
+      "Rubric keyword evidence for instructor review.",
   },
   {
     schema: listInstructorMcpCapabilitiesTool,
@@ -1798,6 +1807,7 @@ function getScopedStudentId(
 }
 
 const toolHandlers: Record<string, ToolHandler> = {
+  async join_counterexample(args) { return joinCounterexample(typeof args.student_sql === "string" ? args.student_sql : undefined); },
   async get_course_week_context(args) {
     const week = typeof args.week === "number" ? args.week : undefined;
     let payload = week

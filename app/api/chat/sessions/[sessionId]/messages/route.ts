@@ -1,3 +1,4 @@
+import { chatActor, ownsChat } from "@/lib/chat-access";
 import { NextResponse } from 'next/server'
 import { getChatMessages, saveChatMessage, updateChatSessionOpenAIState } from '@/lib/chat'
 import type { ResponseCitation, ResponseTurnMetadata } from '@/lib/openai/contracts'
@@ -8,12 +9,14 @@ function isValidSessionId(sessionId: string) {
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ sessionId: string }> }
 ) {
   try {
     const params = await context.params
     const { sessionId } = params
+    const actor = await chatActor(request)
+    if (!actor || !await ownsChat(sessionId, actor)) return NextResponse.json({ error: "Chat unavailable" }, { status: 404 })
     if (!isValidSessionId(sessionId)) {
       return NextResponse.json({ error: 'Invalid sessionId' }, { status: 400 })
     }
@@ -33,6 +36,8 @@ export async function POST(
   try {
     const params = await context.params
     const { sessionId } = params
+    const actor = await chatActor(request)
+    if (!actor || !await ownsChat(sessionId, actor)) return NextResponse.json({ error: "Chat unavailable" }, { status: 404 })
     if (!isValidSessionId(sessionId)) {
       return NextResponse.json({ error: 'Invalid sessionId' }, { status: 400 })
     }
@@ -40,7 +45,7 @@ export async function POST(
     const body = await request.json()
     const role = body.role
     const text = body.message || body.text
-    const userId = body.userId
+    const userId = actor.id
     const citations = Array.isArray(body.citations)
       ? (body.citations as ResponseCitation[])
       : []

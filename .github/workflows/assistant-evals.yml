@@ -1,0 +1,46 @@
+name: Michael evals
+on:
+  pull_request:
+    branches: [dev]
+  push:
+    branches: [dev]
+  workflow_dispatch:
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      mongo:
+        image: mongo:7
+        ports: ['27017:27017']
+    env:
+      MONGODB_URI: mongodb://127.0.0.1:27017
+      DB_NAME: michael_eval_ci
+      AUTH_SESSION_SECRET: synthetic-local-eval-signing-key
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      MICHAEL_EVAL_URL: http://127.0.0.1:3137
+      FF_FILE_SEARCH: 'false'
+      FEATURE_OPENAI_CONNECTORS: 'false'
+      FEATURE_OPENAI_WEB_SEARCH: 'false'
+      PROMPTFOO_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: npm
+      - run: npm ci --legacy-peer-deps
+      - run: MICHAEL_EVAL_ENV="$GITHUB_ENV" node --experimental-strip-types evals/seed.mjs
+      - run: MICHAEL_EVAL_ENV="$GITHUB_ENV" MICHAEL_EVAL_MANIFEST="$RUNNER_TEMP/fixture-store.json" node evals/corpus.mjs
+      - run: |
+          test -n "$OPENAI_API_KEY"
+          npm run dev -- --hostname 127.0.0.1 --port 3137 > "$RUNNER_TEMP/michael.log" 2>&1 &
+          curl --retry 45 --retry-delay 2 --retry-connrefused --fail "$MICHAEL_EVAL_URL/api/responses/sessions"
+          npx --yes promptfoo@0.127.0 eval -c evals/promptfooconfig.cjs --no-cache --max-concurrency 2 -o eval-results.json
+      - if: always()
+        run: MICHAEL_EVAL_MANIFEST="$RUNNER_TEMP/fixture-store.json" node evals/corpus.mjs clean
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: michael-eval-results
+          path: eval-results.json
