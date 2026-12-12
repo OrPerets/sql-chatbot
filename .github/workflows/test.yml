@@ -8,7 +8,8 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Playwright 1.58.1 provides Chromium dependencies for Ubuntu 24.04.
+    runs-on: ubuntu-24.04
 
     services:
       mongo:
