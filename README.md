@@ -131,6 +131,23 @@ The application will be available at `http://localhost:3000`
 - `npm run cleanup-tokens` - Clean up expired tokens
 - `npm run maintenance` - Run maintenance tasks
 
+### Chromium browser tests
+
+The full suite signs in synthetic students and lecturers against a disposable, loopback MongoDB instance. With that instance running on port 27018, run the following in a subshell:
+
+```sh
+(
+  set -e
+  export MONGODB_URI=mongodb://127.0.0.1:27018
+  export GRADING_E2E_MONGODB_URI="$MONGODB_URI" DB_NAME=sql_chatbot_grading_test
+  export AUTH_SESSION_SECRET=disposable-browser-test-session-secret OPENAI_API_KEY=synthetic-browser-test-key
+  npx playwright install chromium
+  npm run test:e2e -- --project=chromium --workers=1
+)
+```
+
+Playwright starts the app on port 3107. To match CI, build with `NEXT_PUBLIC_INTERACTIVE_LEARNING=1 NEXT_PUBLIC_QUERY_VISUALIZER=1 npm run build` in the same subshell, then run the tests with `PLAYWRIGHT_USE_BUILD=1`.
+
 ## Project Structure
 
 ```

@@ -10,6 +10,11 @@ jobs:
   test:
     runs-on: ubuntu-latest
 
+    services:
+      mongo:
+        image: mongo:7
+        ports: ['27017:27017']
+
     strategy:
       matrix:
         node-version: [24.x]
@@ -59,49 +64,29 @@ jobs:
     - name: Build application
       run: npm run build
       env:
-        OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        NEXT_PUBLIC_INTERACTIVE_LEARNING: '1'
+        NEXT_PUBLIC_QUERY_VISUALIZER: '1'
+        OPENAI_API_KEY: synthetic-browser-test-key
 
+    - name: Install Chromium
+      run: npx playwright install --with-deps chromium
+
+    - name: Run browser tests against the production build
+      run: npm run test:e2e -- --project=chromium
+      env:
+        PLAYWRIGHT_USE_BUILD: '1'
+        MONGODB_URI: mongodb://127.0.0.1:27017
+        GRADING_E2E_MONGODB_URI: mongodb://127.0.0.1:27017
+        DB_NAME: sql_chatbot_grading_test
+        AUTH_SESSION_SECRET: disposable-browser-test-session-secret
+        OPENAI_API_KEY: synthetic-browser-test-key
 
   security:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
-    
-    - name: Install dependencies
-      run: npm ci --legacy-peer-deps
-    
-    - name: Run security audit for production dependencies only
-      run: |
-        echo "🔍 Checking production dependencies for high/critical vulnerabilities..."
-        
-        # Use --omit=dev instead of --production (recommended)
-        if npm audit --omit=dev --audit-level=high; then
-          echo "✅ No high/critical vulnerabilities in production dependencies"
-        else
-          echo "⚠️ Found vulnerabilities, checking severity..."
-          
-          # Get detailed audit info
-          AUDIT_RESULT=$(npm audit --omit=dev --audit-level=high --json 2>/dev/null || echo '{"vulnerabilities":{}}')
-          
-          # Extract vulnerability counts (handle missing jq gracefully)
-          if command -v jq >/dev/null 2>&1; then
-            HIGH_VULNS=$(echo "$AUDIT_RESULT" | jq '.metadata.vulnerabilities.high // 0' 2>/dev/null || echo "0")
-            CRITICAL_VULNS=$(echo "$AUDIT_RESULT" | jq '.metadata.vulnerabilities.critical // 0' 2>/dev/null || echo "0")
-          else
-            # Fallback without jq
-            HIGH_VULNS=$(echo "$AUDIT_RESULT" | grep -o '"high":[0-9]*' | cut -d: -f2 || echo "0")
-            CRITICAL_VULNS=$(echo "$AUDIT_RESULT" | grep -o '"critical":[0-9]*' | cut -d: -f2 || echo "0")
-          fi
-          
-          echo "High vulnerabilities: $HIGH_VULNS"
-          echo "Critical vulnerabilities: $CRITICAL_VULNS"
-          
-          # Only fail on actual high/critical vulnerabilities
-          if [ "$HIGH_VULNS" -gt 0 ] || [ "$CRITICAL_VULNS" -gt 0 ]; then
-            echo "❌ Found high/critical vulnerabilities in production dependencies"
-            npm audit --omit=dev --audit-level=high
-            exit 1
-          else
-            echo "✅ No high/critical vulnerabilities in production dependencies"
-          fi
-        fi
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24.x
+    - name: Audit production dependencies for high or critical vulnerabilities
+      run: npm audit --omit=dev --audit-level=high

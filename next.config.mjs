@@ -80,7 +80,7 @@ const nextConfig = {
   // Reduce bundle size
   experimental: {},
   // Next.js 16: moved out of experimental
-  serverExternalPackages: ['pdfkit'],
+  serverExternalPackages: ['pdfkit', 'exceljs'],
   // Next.js 16 defaults to Turbopack for build; keep explicit to avoid mixed-config error
   turbopack: {
     root: __dirname,
@@ -126,6 +126,7 @@ const nextConfig = {
     config.resolve.alias = {
       ...(config.resolve.alias || {}),
       alasql: alasqlBase,
+      ...(!isServer && { 'exceljs$': require.resolve('exceljs/dist/exceljs.min.js') }),
       'react-native': false,
       'react-native-fs': false,
       'react-native-fetch-blob': false,

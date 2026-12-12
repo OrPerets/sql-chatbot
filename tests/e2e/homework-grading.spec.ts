@@ -1,21 +1,15 @@
-import { MongoClient, ObjectId } from "mongodb";
+import { ObjectId } from "mongodb";
 import { expect, test as base } from "@playwright/test";
 import { createSessionToken, SESSION_COOKIE_NAME } from "../../lib/session-auth";
+import { gradingTestDatabase } from "./fixtures/grading-database";
 
 const test = base.extend<{ reviewer: { userId: string; email: string } }>({
   reviewer: async ({ baseURL }, use) => {
-    const uri = process.env.GRADING_E2E_MONGODB_URI;
-    const database = "sql_chatbot_grading_test";
-    if (!uri || !/^mongodb:\/\/(?:127\.0\.0\.1|localhost):\d+\/?$/.test(uri) ||
-        uri !== process.env.MONGODB_URI || process.env.DB_NAME !== database ||
-        !baseURL || !["127.0.0.1", "localhost"].includes(new URL(baseURL).hostname)) {
-      throw new Error("Set GRADING_E2E_MONGODB_URI and MONGODB_URI to the same loopback test server, and DB_NAME=sql_chatbot_grading_test.");
-    }
-    const mongo = new MongoClient(uri, {serverSelectionTimeoutMS: 5000});
+    const { client: mongo, db } = gradingTestDatabase(baseURL);
     const _id = new ObjectId();
     const userId = _id.toHexString();
     const email = `reviewer-${userId}@example.test`;
-    const users = mongo.db(database).collection("users");
+    const users = db.collection("users");
     try {
       await users.insertOne({_id, id: userId, email, role:"admin", credentialVersion:0});
       await use({userId, email});

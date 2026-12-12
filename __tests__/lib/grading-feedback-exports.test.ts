@@ -4,10 +4,15 @@
  */
 import { launch } from "puppeteer-core";
 import { buildHomeworkGradesWorkbook } from "@/lib/excel-export";
-import { generateSubmissionPdfWithFeedback } from "@/lib/submission-pdf";
+import { generateSubmissionPdf, generateSubmissionPdfWithFeedback } from "@/lib/submission-pdf";
 import type { HomeworkSet, Question, Submission } from "@/app/homework/types";
 
 jest.mock("puppeteer-core", () => ({ launch: jest.fn() }));
+jest.mock("puppeteer", () => ({ executablePath: async () => "/test/chrome" }));
+jest.mock("@sparticuz/chromium", () => ({
+  __esModule: true,
+  default: { executablePath: async () => "/test/lambda-chromium", args: ["--headless-shell"] },
+}));
 
 const marks = [10, 7.5, 0, undefined, 11, 8];
 const questions = marks.map((_, i) => ({ id: `q${i}`, prompt: `Question ${i + 1}`, points: 10 } as Question));
@@ -46,6 +51,27 @@ async function pdfHtml(submission: Submission, questions: Question[]): Promise<s
   await generateSubmissionPdfWithFeedback({ homework: { title: "Homework" } as HomeworkSet, submission, questions });
   return setContent.mock.calls[0][0];
 }
+
+it("uses the packaged Chromium executable and arguments for a serverless submission PDF", async () => {
+  const original = process.env.VERCEL;
+  process.env.VERCEL = "1";
+  const close = jest.fn();
+  jest.mocked(launch).mockResolvedValue({
+    newPage: async () => ({ setContent: jest.fn(), pdf: async () => Buffer.from("PDF") }),
+    close,
+  } as unknown as Awaited<ReturnType<typeof launch>>);
+  try {
+    const pdf = await generateSubmissionPdf({ homework: { title: "Homework" } as HomeworkSet, submission, questions });
+    expect(pdf).toEqual(Buffer.from("PDF"));
+    expect(launch).toHaveBeenLastCalledWith({
+      executablePath: "/test/lambda-chromium", args: ["--headless-shell"], headless: true,
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+  } finally {
+    if (original === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = original;
+  }
+});
 
 it("keeps all awarded scores in the graded PDF and includes only comments for deducted points", async () => {
   const html = await pdfHtml(submission, questions);

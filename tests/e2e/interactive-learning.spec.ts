@@ -1,11 +1,20 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from "@playwright/test";
 
-test('interactive learning loads and reflects selected PDF', async ({ page }) => {
-  await page.goto('/interactive-learning?pdf=lecture01&view=list');
+test("interactive learning opens the selected lecture and updates the PDF actions", async ({ page }) => {
+  await page.goto("/interactive-learning?pdf=lecture02&view=list");
 
-  await expect(page.getByRole('heading', { name: 'למידה אינטראקטיבית' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'הרצאה 1' })).toBeVisible();
+  const title = page.getByRole("heading", { level: 1 });
+  await expect(title).toHaveText("הרצאה 2");
+  const lectures = page.getByRole("complementary", { name: "ניווט קבצי לימוד" });
+  await expect(lectures.getByRole("button", { name: "הרצאה 2 שבוע 2" })).toHaveAttribute("aria-pressed", "true");
+  const actions = page.getByLabel("פעולות", { exact: true });
+  await actions.click();
+  const pdf = page.getByRole("menuitem", { name: "פתיחה בחלון חדש" });
+  await expect(pdf).toHaveAttribute("href", "/api/learning/pdfs/lecture02.pdf");
+  await actions.click();
 
-  const openLink = page.getByRole('link', { name: 'פתיחה בחלון חדש' });
-  await expect(openLink).toHaveAttribute('href', /lecture01\.pdf/);
+  await lectures.getByRole("button", { name: "הרצאה 1 שבוע 1" }).click();
+  await expect(title).toHaveText("הרצאה 1");
+  await actions.click();
+  await expect(pdf).toHaveAttribute("href", "/api/learning/pdfs/lecture01.pdf");
 });

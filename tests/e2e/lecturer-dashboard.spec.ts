@@ -1,28 +1,16 @@
 import { randomBytes } from "node:crypto";
-import { MongoClient, ObjectId } from "mongodb";
+import { ObjectId } from "mongodb";
 import { expect, test } from "@playwright/test";
 import { hashPassword } from "../../lib/password-credentials";
+import { gradingTestDatabase } from "./fixtures/grading-database";
 
 test("a scoped lecturer queue opens the matching roster and next submission", async ({
   page,
   context,
   baseURL,
 }, testInfo) => {
-  const uri = process.env.GRADING_E2E_MONGODB_URI;
-  const dbName = "sql_chatbot_grading_test";
-  if (
-    !uri ||
-    !/^mongodb:\/\/(?:127\.0\.0\.1|localhost):\d+\/?$/.test(uri) ||
-    uri !== process.env.MONGODB_URI ||
-    process.env.DB_NAME !== dbName ||
-    !baseURL ||
-    !["localhost", "127.0.0.1"].includes(new URL(baseURL).hostname)
-  ) {
-    throw new Error("An isolated loopback grading test server and database are required.");
-  }
   test.setTimeout(100_000);
-  const mongo = new MongoClient(uri);
-  const db = mongo.db(dbName);
+  const { client: mongo, db } = gradingTestDatabase(baseURL);
   const setId = new ObjectId();
   const legacySet = "assignment-" + setId;
   const title = "תרגיל 3 · צירופי טבלאות";
