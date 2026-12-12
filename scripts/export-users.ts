@@ -3,6 +3,7 @@
 import { connectToDatabase, COLLECTIONS } from '../lib/database';
 import * as fs from 'fs';
 import * as path from 'path';
+import { rosterProjection } from './roster-fields';
 
 /**
  * Export users collection from MongoDB to local JSON file
@@ -38,7 +39,7 @@ async function exportUsers(options: ExportOptions = {}): Promise<void> {
     console.log('🔄 Exporting users collection...');
     
     // Get all documents from the users collection
-    const users = await db.collection(COLLECTIONS.USERS).find({}).toArray();
+    const users = await db.collection(COLLECTIONS.USERS).find({}, { projection: rosterProjection }).toArray();
     console.log(`📊 Found ${users.length} users in the collection`);
     
     // Convert MongoDB ObjectId and Date objects to serializable format
@@ -80,23 +81,6 @@ async function exportUsers(options: ExportOptions = {}): Promise<void> {
     console.log(`  Documents exported: ${users.length}`);
     console.log(`  Output file: ${filepath}`);
     console.log(`  File size: ${(fs.statSync(filepath).size / 1024).toFixed(2)} KB`);
-    
-    if (users.length > 0) {
-      console.log('\n👥 Sample user fields:');
-      const sampleUser = users[0];
-      const fields = Object.keys(sampleUser).slice(0, 10); // Show first 10 fields
-      fields.forEach(field => {
-        const value = sampleUser[field];
-        const type = Array.isArray(value) ? 'array' : typeof value;
-        const preview = typeof value === 'string' && value.length > 50 
-          ? value.substring(0, 50) + '...' 
-          : String(value);
-        console.log(`  ${field}: ${type} = ${preview}`);
-      });
-      if (Object.keys(sampleUser).length > 10) {
-        console.log(`  ... and ${Object.keys(sampleUser).length - 10} more fields`);
-      }
-    }
     
   } catch (error) {
     console.error('❌ Export failed:', error);

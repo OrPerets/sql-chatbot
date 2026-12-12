@@ -1,197 +1,118 @@
-import { test, expect } from '@playwright/test'
+import { expect, test } from '@playwright/test';
 
-test.describe('Assistant Interaction', () => {
+const learner = { id: 'chat-learner', email: 'learner@example.test', name: 'Test Learner' };
+
+test.describe('Assistant interaction', () => {
   test.beforeEach(async ({ page }) => {
-    await page.route('/api/responses/sessions', async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          mode: 'responses',
-          sessionId: 'sess_test123',
-          responseId: 'resp_bootstrap_1',
-        }),
-      });
-    });
-
+    await page.addInitScript(user => {
+      localStorage.setItem('currentUser', JSON.stringify(user));
+    }, learner);
+    await page.route('**/api/responses/sessions', route => route.fulfill({
+      json: { mode: 'responses', sessionId: 'sess_test', responseId: 'resp_bootstrap' },
+    }));
+    await page.route('**/api/user-points?*', route => route.fulfill({ json: { points: 0 } }));
+    await page.route('**/api/audio/tts', route => route.fulfill({ status: 204 }));
+    await page.route('**/api/users/balance?*', route => route.fulfill({ json: { coins: 3 } }));
+    await page.route('**/api/users/coins?*', route => route.fulfill({ json: { status: 'OFF' } }));
+    await page.route('**/api/chat/sessions?*', route => route.fulfill({ json: [] }));
+    await page.route('**/api/chat/sessions', route => route.fulfill({ json: { _id: 'chat_test' } }));
+    await page.route('**/api/chat/sessions/chat_test/messages', route => route.fulfill({ json: {} }));
     await page.goto('/entities/basic-chat');
-  })
+  });
 
-  test('should load assistant chat interface', async ({ page }) => {
-    await expect(page.locator('textarea')).toBeVisible()
-  })
+  test('enables sending when the learner enters a message', async ({ page }) => {
+    const input = page.getByRole('textbox', { name: "הודעה לצ'אט" });
+    const send = page.getByRole('button', { name: 'שלח הודעה' });
+    await expect(input).toBeEditable();
+    await expect(send).toBeDisabled();
+    await input.fill('How does a JOIN work?');
+    await expect(send).toBeEnabled();
+  });
 
-  test('should send message to assistant', async ({ page }) => {
-    await page.route('/api/responses/messages', async route => {
-      const ndjson = [
-        JSON.stringify({ type: 'response.created', responseId: 'resp_test123' }),
-        JSON.stringify({ type: 'response.output_text.delta', delta: 'Hello! ' }),
-        JSON.stringify({ type: 'response.output_text.delta', delta: 'How can I help you today?' }),
-        JSON.stringify({
-          type: 'response.completed',
-          responseId: 'resp_test123',
-          outputText: 'Hello! How can I help you today?',
-        }),
-      ].join('\n') + '\n';
+  test('sends the request and renders the streamed response', async ({ page }) => {
+    const question = 'How does a JOIN work?';
+    const answer = 'A JOIN combines rows from two tables.';
+    const events = [
+      { type: 'response.created', responseId: 'resp_answer' },
+      { type: 'response.output_text.delta', delta: 'A JOIN combines ' },
+      { type: 'response.output_text.delta', delta: 'rows from two tables.' },
+      { type: 'response.completed', responseId: 'resp_answer', outputText: answer },
+    ];
+    await page.route('**/api/responses/messages', route => route.fulfill({
+      contentType: 'application/x-ndjson',
+      body: events.map(event => JSON.stringify(event)).join('\n') + '\n',
+    }));
+    const request = page.waitForRequest(req =>
+      new URL(req.url()).pathname === '/api/responses/messages' && req.method() === 'POST');
+    const input = page.getByRole('textbox', { name: "הודעה לצ'אט" });
+    await input.fill(question);
+    await input.press('Enter');
 
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/x-ndjson',
-        body: ndjson,
-      });
+    expect((await request).postDataJSON()).toMatchObject({
+      sessionId: 'sess_test', chatId: 'chat_test', userEmail: learner.email, content: question, stream: true,
     });
+    await expect(page.getByText(question, { exact: true })).toBeVisible();
+    await expect(page.getByText(answer, { exact: true })).toBeVisible();
+  });
 
-    const messageInput = page.locator('textarea').first();
-    await messageInput.fill('Hello, assistant!');
-    await messageInput.press('Enter');
+  test('selects a composer command with Enter and can remove it', async ({ page }) => {
+    const input = page.getByRole('textbox', { name: "הודעה לצ'אט" });
+    await input.fill('@explain');
+    await expect(page.getByRole('option', { name: /@explain/ })).toBeVisible();
+    await input.press('Enter');
+    const remove = page.getByRole('button', { name: 'הסר הסבר שלב-שלב' });
+    await expect(input).toHaveValue('');
+    await expect(remove).toBeVisible();
+    await expect(page.getByRole('button', { name: 'שלח הודעה' })).toBeEnabled();
+    await remove.click();
+    await expect(page.getByRole('button', { name: 'שלח הודעה' })).toBeDisabled();
+  });
+});
 
-    // Wait for the message to appear in the chat
-    await expect(page.getByText('Hello, assistant!')).toBeVisible()
-    await expect(page.getByText('Hello! How can I help you today?')).toBeVisible()
-  })
+test('uploads a file and displays it in the course file list', async ({ page }) => {
+  let uploadedFile: { file_id: string; filename: string; status: string } | undefined;
+  await page.route('**/api/responses/files', async route => {
+    if (route.request().method() === 'POST') {
+      const request = route.request();
+      const form = await new Response(new Uint8Array(request.postDataBuffer()!), {
+        headers: { 'content-type': request.headers()['content-type'] },
+      }).formData();
+      const file = form.get('file') as File;
+      uploadedFile = { file_id: 'file_test', filename: file.name, status: 'completed' };
+      await route.fulfill({ json: { mode: 'responses', fileId: uploadedFile.file_id, vectorStoreId: 'vs_test' } });
+      return;
+    }
+    await route.fulfill({ json: { mode: 'responses', files: uploadedFile ? [uploadedFile] : [], vectorStoreId: 'vs_test' } });
+  });
 
-  test('should handle file upload', async ({ page }) => {
-    await page.goto('/entities/file-search');
+  await page.goto('/entities/file-search');
+  await expect(page.getByText('Attach files to test file search')).toBeVisible();
+  await page.getByLabel('Attach files', { exact: true }).setInputFiles({
+    name: 'joins.txt', mimeType: 'text/plain', buffer: Buffer.from('SQL JOIN notes'),
+  });
+  await expect(page.getByText('joins.txt', { exact: true })).toBeVisible();
+  await expect(page.getByText('completed', { exact: true })).toBeVisible();
+});
 
-    await page.route('/api/responses/files', async route => {
-      if (route.request().method() === 'POST') {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            mode: 'responses',
-            fileId: 'file_test123',
-            vectorStoreId: 'vs_test123',
-          }),
-        });
-        return;
-      }
-
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          mode: 'responses',
-          files: [{ file_id: 'file_test123', filename: 'test.txt', status: 'completed' }],
-          vectorStoreId: 'vs_test123',
-        }),
-      });
-    });
-
-    // Create a test file
-    const fileContent = 'This is a test file content'
-    const fileChooserPromise = page.waitForEvent('filechooser');
-    await page.getByText('Attach files').first().click();
-    const fileChooser = await fileChooserPromise
-    await fileChooser.setFiles({
-      name: 'test.txt',
-      mimeType: 'text/plain',
-      buffer: Buffer.from(fileContent)
-    })
-
-    // Verify file upload success
-    await expect(page.getByText('test.txt')).toBeVisible()
-  })
-
-  test('should handle voice input', async ({ page }) => {
-    // Mock getUserMedia for microphone access
-    await page.addInitScript(() => {
-      // @ts-ignore
-      navigator.mediaDevices = {
-        getUserMedia: () => Promise.resolve({
-          getTracks: () => [{ stop: () => {} }]
-        })
-      }
-    })
-
-    // Mock speech recognition
-    await page.addInitScript(() => {
-      // @ts-ignore
-      window.SpeechRecognition = class MockSpeechRecognition {
-        start() {}
-        stop() {}
-        addEventListener(event: string, callback: Function) {
-          if (event === 'result') {
-            setTimeout(() => {
-              callback({
-                results: [{
-                  0: { transcript: 'Hello from voice input' }
-                }]
-              })
-            }, 100)
-          }
-        }
-      }
-      // @ts-ignore
-      window.webkitSpeechRecognition = window.SpeechRecognition
-    })
-
-    const voiceButton = page.getByRole('button', { name: /voice input/i })
-    await voiceButton.click()
-
-    // Wait for voice input to be processed
-    await expect(page.getByText('Hello from voice input')).toBeVisible()
-  })
-})
-
-test.describe('SQL Query Interface', () => {
+test.describe('SQL query visualizer', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/entities/file-search')
-  })
+    await page.goto('/visualizer');
+    await page.getByTitle('ערוך שאילתה').click();
+  });
 
-  test('should execute SQL queries', async ({ page }) => {
-    // Mock SQL execution API
-    await page.route('/api/execute-sql', async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          success: true,
-          data: [
-            { id: 1, name: 'John Doe', email: 'john@example.com' },
-            { id: 2, name: 'Jane Smith', email: 'jane@example.com' }
-          ],
-          columns: ['id', 'name', 'email']
-        })
-      })
-    })
+  test('runs a query and displays the filtered rows and selected column', async ({ page }) => {
+    await page.getByRole('textbox').fill("SELECT full_name FROM customers WHERE city = 'Haifa'");
+    await page.getByRole('button', { name: 'שמור והפעל' }).click();
+    await page.getByRole('button', { name: /הקרנת עמודות/ }).click();
+    const result = page.getByRole('region', { name: 'Final result rows' });
+    await expect(result.getByRole('columnheader')).toHaveCount(1);
+    await expect(result.getByRole('row')).toHaveCount(2);
+    await expect(result.getByRole('cell', { name: 'Daniel Levi' })).toBeVisible();
+  });
 
-    const sqlEditor = page.locator('.monaco-editor') // Adjust selector for your SQL editor
-    const executeButton = page.getByRole('button', { name: /execute/i })
-
-    // Type SQL query
-    await sqlEditor.click()
-    await page.keyboard.type('SELECT * FROM users;')
-    
-    await executeButton.click()
-
-    // Verify results are displayed
-    await expect(page.getByText('John Doe')).toBeVisible()
-    await expect(page.getByText('jane@example.com')).toBeVisible()
-  })
-
-  test('should handle SQL errors', async ({ page }) => {
-    // Mock SQL error response
-    await page.route('/api/execute-sql', async route => {
-      await route.fulfill({
-        status: 400,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          success: false,
-          error: 'Syntax error: unexpected token'
-        })
-      })
-    })
-
-    const sqlEditor = page.locator('.monaco-editor')
-    const executeButton = page.getByRole('button', { name: /execute/i })
-
-    await sqlEditor.click()
-    await page.keyboard.type('INVALID SQL QUERY;')
-    
-    await executeButton.click()
-
-    // Verify error message is displayed
-    await expect(page.getByText('Syntax error: unexpected token')).toBeVisible()
-  })
-})
+  test('explains an invalid query and prevents it from being applied', async ({ page }) => {
+    await page.getByRole('textbox').fill('SELECT FROM');
+    await expect(page.getByRole('dialog').getByRole('alert')).toContainText(/parse|syntax|expected/i);
+    await expect(page.getByRole('button', { name: 'שמור והפעל' })).toBeDisabled();
+  });
+});

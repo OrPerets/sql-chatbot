@@ -1,4 +1,24 @@
-import { expect, test } from "@playwright/test";
+import { ObjectId } from "mongodb";
+import { expect, test as base } from "@playwright/test";
+import { createSessionToken, SESSION_COOKIE_NAME } from "../../lib/session-auth";
+import { gradingTestDatabase } from "./fixtures/grading-database";
+
+const test = base.extend<{ reviewer: { userId: string; email: string } }>({
+  reviewer: async ({ baseURL }, use) => {
+    const { client: mongo, db } = gradingTestDatabase(baseURL);
+    const _id = new ObjectId();
+    const userId = _id.toHexString();
+    const email = `reviewer-${userId}@example.test`;
+    const users = db.collection("users");
+    try {
+      await users.insertOne({_id, id: userId, email, role:"admin", credentialVersion:0});
+      await use({userId, email});
+    } finally {
+      try { await users.deleteOne({_id, id: userId, email}); }
+      finally { await mongo.close(); }
+    }
+  },
+});
 
 const setId = "grading-workspace-fixture";
 const homework = { id: setId, title: "SQL practice", courseId: "DB101", dueAt: "2026-11-24T21:59:00Z", questionOrder: ["q1", "q2"] };
@@ -18,8 +38,16 @@ const submissions = ["graded", "submitted"].map((status, i) => ({
 
 test.use({ locale: "en-US", serviceWorkers: "block" });
 
-test("navigates grading views, secondary actions and a read-only Michael preview", async ({ context, page, baseURL }) => {
-  await context.addCookies([{ name: "michael-locale", value: "en", url: baseURL! }]);
+test("navigates grading views, secondary actions and a read-only Michael preview", async ({ context, page, baseURL, reviewer }) => {
+  const session = await createSessionToken({
+    ...reviewer,
+    role: "admin",
+    ttlSeconds: 300,
+  });
+  await context.addCookies([
+    { name: "michael-locale", value: "en", url: baseURL! },
+    { name: SESSION_COOKIE_NAME, value: session, url: baseURL!, httpOnly: true },
+  ]);
   const writes: string[] = [];
   const previewed: string[] = [];
   await page.route("**/api/**", async route => {
@@ -65,7 +93,7 @@ test("navigates grading views, secondary actions and a read-only Michael preview
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
   const more = page.getByRole("button", { name: "More actions" });
-  const publish = page.getByRole("button", { name: "Publish grades" });
+  const publish = page.getByRole("button", { name: "Check finalized grades" });
   await expect(publish).toBeHidden();
   await more.click();
   await expect(publish).toBeVisible();

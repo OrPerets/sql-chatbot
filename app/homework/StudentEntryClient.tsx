@@ -29,6 +29,7 @@ type StudentVisibleHomework = Pick<
 
 interface StudentEntryClientProps {
   forcedSetId?: string;
+  feedbackOnly?: boolean;
 }
 
 interface HomeworkStatusState {
@@ -127,7 +128,7 @@ function getCurrentUserEmailFromStorage(): string {
   }
 }
 
-export function StudentEntryClient({ forcedSetId }: StudentEntryClientProps) {
+export function StudentEntryClient({ forcedSetId, feedbackOnly = false }: StudentEntryClientProps) {
   const router = useRouter();
   const isDirectEntry = Boolean(forcedSetId);
 
@@ -143,6 +144,8 @@ export function StudentEntryClient({ forcedSetId }: StudentEntryClientProps) {
   const [studentId, setStudentId] = useState("");
   const [studentName, setStudentName] = useState("");
   const [error, setError] = useState("");
+  const [setupMessage, setSetupMessage] = useState("");
+  const [sendingSetup, setSendingSetup] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
   const [showConsentModal, setShowConsentModal] = useState(false);
   const [viewerEmail, setViewerEmail] = useState("");
@@ -191,7 +194,7 @@ export function StudentEntryClient({ forcedSetId }: StudentEntryClientProps) {
   }, [forcedSetId, isDirectEntry, viewerEmail]);
 
   useEffect(() => {
-    if (!forcedSetId) {
+    if (!forcedSetId || feedbackOnly) {
       return;
     }
 
@@ -241,7 +244,7 @@ export function StudentEntryClient({ forcedSetId }: StudentEntryClientProps) {
     return () => {
       cancelled = true;
     };
-  }, [forcedSetId]);
+  }, [forcedSetId, feedbackOnly]);
 
   const loginHomework = useMemo(() => {
     if (!forcedSetId) {
@@ -330,7 +333,7 @@ export function StudentEntryClient({ forcedSetId }: StudentEntryClientProps) {
         },
         body: JSON.stringify({
           email: studentEmail.trim(),
-          password: password.trim(),
+          password,
         }),
       });
 
@@ -359,6 +362,10 @@ export function StudentEntryClient({ forcedSetId }: StudentEntryClientProps) {
         );
       }
 
+      if (feedbackOnly) {
+        router.refresh();
+        return;
+      }
       const emailParam = normalizedLoginEmail ? `&email=${encodeURIComponent(normalizedLoginEmail)}` : "";
       const response = await fetch(`/api/homework/${forcedSetId}?studentId=${userData.id}${emailParam}`);
 
@@ -502,6 +509,7 @@ export function StudentEntryClient({ forcedSetId }: StudentEntryClientProps) {
                     >
                       {isOpen ? "כניסה למטלה" : "פרטי זמינות"}
                     </button>
+                    <Link className={styles.backLink} href={`/homework/feedback/${set.id}`}>המשוב שלי</Link>
                   </article>
                 );
               })}
@@ -631,6 +639,8 @@ export function StudentEntryClient({ forcedSetId }: StudentEntryClientProps) {
               </div>
             )}
 
+            {/* {studentId ? <TutoringPreferencesCard studentId={studentId} /> : null} */}
+
             {/* Action buttons */}
             <div className={styles.buttonGroup}>
               <button className={styles.buttonSecondary} onClick={handleBack} disabled={isStarting}>
@@ -691,6 +701,7 @@ export function StudentEntryClient({ forcedSetId }: StudentEntryClientProps) {
               </div>
             ) : null}
 
+            {forcedSetId && homeworkStatus.type !== "not_found" && <Link className={styles.button} href={`/homework/feedback/${forcedSetId}`}>המשוב שלי</Link>}
             <Link href="/homework/start" className={styles.backLink}>
               <ChevronLeft size={16} />
               חזרה לרשימת המטלות
@@ -708,7 +719,7 @@ export function StudentEntryClient({ forcedSetId }: StudentEntryClientProps) {
           <div className={styles.icon}>
             <Play size={40} />
           </div>
-          <h1 className={styles.title}>{selectedHomework?.title || "כניסה לשיעור בית"}</h1>
+          <h1 className={styles.title}>{feedbackOnly ? "כניסה למשוב שלי" : selectedHomework?.title || "כניסה לשיעור בית"}</h1>
           <p className={styles.subtitle}>נא להזין את כתובת האימייל והסיסמה שלך להתחברות</p>
           {selectedHomework ? (
             <div className={styles.selectedHomeworkMeta}>
@@ -757,6 +768,24 @@ export function StudentEntryClient({ forcedSetId }: StudentEntryClientProps) {
           <button type="submit" className={styles.button} disabled={!password.trim() || !studentEmail.trim()}>
             התחבר
           </button>
+
+          <button type="button" className={styles.backLink} disabled={sendingSetup || !studentEmail.trim()} onClick={async () => {
+            setSendingSetup(true);
+            setSetupMessage("");
+            try {
+              const response = await fetch("/api/homework/student-setup", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: studentEmail.trim() }),
+              });
+              const data = await response.json();
+              setSetupMessage(response.ok ? data.message : data.error || "שגיאה בשליחת קישור.");
+            } catch {
+              setSetupMessage("שגיאה בשליחת קישור. נסו שוב.");
+            } finally {
+              setSendingSetup(false);
+            }
+          }}>כניסה ראשונה או איפוס סיסמה באימייל</button>
+          {setupMessage && <p role="status">{setupMessage}</p>}
 
           <Link href="/homework/start" className={styles.backLink}>
             <ChevronLeft size={16} />

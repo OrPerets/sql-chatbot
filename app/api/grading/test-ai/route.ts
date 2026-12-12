@@ -1,3 +1,6 @@
+import { withFixtureEvidence } from "@/lib/grading-fixture";
+import { gradingCohort } from "@/lib/grading-cohort";
+import { gradingAccessError } from "@/lib/grading-access";
 import { NextResponse } from "next/server";
 import { evaluateAnswer } from "@/lib/ai-grading";
 import { buildGradingInput } from "@/lib/grading-inputs";
@@ -18,13 +21,18 @@ function spreadAcrossDates(summaries: SubmissionSummary[], status: "submitted" |
 }
 
 export async function POST(request: Request) {
+  const denied = await gradingAccessError(request);
+  if (denied) return denied;
+
   try {
     const { homeworkSetId, questionId, additionalGradingInstructions } = await request.json();
     if (typeof homeworkSetId !== "string" || !homeworkSetId || typeof questionId !== "string" || !questionId ||
         (additionalGradingInstructions !== undefined && typeof additionalGradingInstructions !== "string")) {
       return NextResponse.json({ error: "Choose a homework and question to preview." }, { status: 400 });
     }
-    const [homework, summaries] = await Promise.all([getHomeworkSetById(homeworkSetId), getSubmissionSummaries(homeworkSetId)]);
+    const cohort = await gradingCohort(request, homeworkSetId);
+    if (cohort instanceof Response) return cohort;
+    const [homework, summaries] = await Promise.all([getHomeworkSetById(homeworkSetId), getSubmissionSummaries(homeworkSetId, cohort)]);
     if (!homework) return NextResponse.json({ error: "Homework not found." }, { status: 404 });
 
     const priority = [...spreadAcrossDates(summaries, "submitted"), ...spreadAcrossDates(summaries, "graded")];
@@ -32,13 +40,16 @@ export async function POST(request: Request) {
     for (const summary of priority) {
       const submission = await getSubmissionById(summary.id);
       if (!submission || (submission.status !== "submitted" && submission.status !== "graded")) continue;
-      const questions = await getRenderedQuestionsForStudent(submission.homeworkSetId, submission.studentId, { createMissingInstances: false });
-      const question = questions.find(q => q.id === questionId) ?? questions.find(q => q.templateId === questionId);
+      const questions = await getRenderedQuestionsForStudent(submission.homeworkSetId, submission.studentId, {
+        createMissingInstances: false,
+        answerQuestionIds: Object.keys(submission.answers),
+      });
+      const question = questions.find(q => q.id === questionId || q.sourceQuestionId === questionId) ?? questions.find(q => q.templateId === questionId);
       if (!question) return NextResponse.json({ error: "Assigned question unavailable." }, { status: 422 });
       const answer = submission.answers[question.id] ?? (question.templateId ? submission.answers[question.templateId] : undefined);
       if (!answer || !hasAnswerText(answer)) continue;
       const input = buildGradingInput(homework.id, question, answer, homework.homeworkType, additionalGradingInstructions);
-      sample.push({ summary, question, input, sql: getAnswerText(answer) });
+      sample.push({ summary, question, input: await withFixtureEvidence(input, question.datasetId || homework.selectedDatasetId, submission.studentTableData), sql: getAnswerText(answer) });
       if (sample.length === 3) break;
     }
     const results = await Promise.all(sample.map(async ({ summary, question, input, sql }) => ({

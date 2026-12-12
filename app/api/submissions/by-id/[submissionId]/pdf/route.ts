@@ -1,3 +1,4 @@
+import { getSubmissionAccess } from "@/lib/grading-access";
 import { NextResponse } from "next/server";
 import { getSubmissionById } from "@/lib/submissions";
 import { getHomeworkSetById } from "@/lib/homework";
@@ -8,10 +9,12 @@ interface RouteParams {
   params: Promise<{ submissionId: string }>;
 }
 
-export async function GET(_request: Request, { params }: RouteParams) {
+export async function GET(request: Request, { params }: RouteParams) {
   try {
     const { submissionId } = await params;
-    const submission = await getSubmissionById(submissionId);
+    const access = await getSubmissionAccess(request);
+    if (access instanceof Response) return access;
+    const submission = await getSubmissionById(submissionId, false, { studentIds: access.staff ? undefined : access.studentIds });
     if (!submission) {
       return NextResponse.json({ message: "Submission not found" }, { status: 404 });
     }
@@ -21,7 +24,9 @@ export async function GET(_request: Request, { params }: RouteParams) {
       return NextResponse.json({ message: "Homework not found" }, { status: 404 });
     }
 
-    const questions = await getRenderedQuestionsForStudent(submission.homeworkSetId, submission.studentId);
+    const questions = await getRenderedQuestionsForStudent(submission.homeworkSetId, submission.studentId, {
+      createMissingInstances: false, answerQuestionIds: Object.keys(submission.answers),
+    });
     const pdfBuffer = await generateSubmissionPdf({
       submission,
       questions,

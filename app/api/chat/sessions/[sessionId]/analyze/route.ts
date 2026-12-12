@@ -1,3 +1,4 @@
+import { chatActor, ownsChat } from "@/lib/chat-access";
 import { NextRequest, NextResponse } from 'next/server'
 import { analyzeConversation } from '@/lib/conversation-summary'
 import { getChatMessages } from '@/lib/chat'
@@ -10,8 +11,11 @@ export async function POST(
   try {
     const params = await context.params
     const { sessionId } = params
+    const actor = await chatActor(request)
+    if (!actor || !await ownsChat(sessionId, actor)) return NextResponse.json({ error: "Chat unavailable" }, { status: 404 })
     const body = await request.json()
-    const { userId, sessionTitle } = body
+    const { sessionTitle } = body
+    const userId = actor.id
 
     if (!userId) {
       return NextResponse.json(
@@ -34,7 +38,7 @@ export async function POST(
     let finalSessionTitle = sessionTitle
     if (!finalSessionTitle) {
       try {
-        const sessions = await getChatSessions(userId)
+        const sessions = await getChatSessions(actor.identifiers)
         const session = sessions.find(s => s._id?.toString() === sessionId)
         finalSessionTitle = session?.title || 'Chat Session'
       } catch (error) {

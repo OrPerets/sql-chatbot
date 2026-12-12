@@ -11,3 +11,8 @@ export function getAnswerText(answer: AnswerTextSource): string {
 export function hasAnswerText(answer: AnswerTextSource): boolean {
   return getAnswerText(answer).trim().length > 0;
 }
+
+export function hasStaleSavedOutput(answer?: SqlAnswer): boolean {
+  return Boolean(answer?.resultPreview && answer.lastExecutedSql !== undefined &&
+    answer.lastExecutedSql.trim() !== getAnswerText(answer).trim());
+}

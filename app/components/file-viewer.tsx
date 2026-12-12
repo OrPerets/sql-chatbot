@@ -19,6 +19,8 @@ const TrashIcon = () => (
 );
 
 const FileViewer = () => {
+  const [assignment, setAssignment] = useState("");
+  const [released, setReleased] = useState(false);
   const [files, setFiles] = useState([]);
 
   useEffect(() => {
@@ -47,6 +49,8 @@ const FileViewer = () => {
   const handleFileUpload = async (event) => {
     const data = new FormData();
     if (event.target.files.length < 0) return;
+    data.append("assignment", assignment);
+    data.append("released", String(released));
     data.append("file", event.target.files[0]);
     await fetch("/api/responses/files", {
       method: "POST",
@@ -69,6 +73,11 @@ const FileViewer = () => {
               <div className={styles.fileName}>
                 <span className={styles.fileName}>{file.filename}</span>
                 <span className={styles.fileStatus}>{file.status}</span>
+                <label><input type="checkbox" checked={Boolean(file.released)} onChange={async e => {
+                  await fetch("/api/responses/files", { method: "PATCH", headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ fileId: file.file_id, released: e.target.checked, assignment: file.assignment }) });
+                  await fetchFiles();
+                }} />Visible to students {file.assignment && `(${file.assignment})`}</label>
               </div>
               <span onClick={() => handleFileDelete(file.file_id)}>
                 <TrashIcon />
@@ -78,6 +87,8 @@ const FileViewer = () => {
         )}
       </div>
       <div className={styles.fileUploadContainer}>
+        <label><input type="checkbox" checked={released} onChange={e => setReleased(e.target.checked)} />Release this upload to students</label>
+        {released && <label>Assignment ID (leave empty for the course)<input value={assignment} onChange={e => setAssignment(e.target.value)} /></label>}
         <label htmlFor="file-upload" className={styles.fileUploadBtn}>
           Attach files
         </label>

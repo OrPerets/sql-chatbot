@@ -1,3 +1,4 @@
+import { homeworkDateTimeInput } from "@/lib/homework-date-utils";
 import type { RubricCriterion } from "@/app/homework/types";
 import { generateTempId } from "@/app/homework/utils/id";
 import type { HomeworkDraftState, MetadataDraft, QuestionDraft } from "./types";
@@ -27,21 +28,24 @@ export function createQuestionDraft(partial?: Partial<QuestionDraft>): QuestionD
     datasetId: undefined,
     rubric: createBaseRubric(),
     evaluationMode: "auto",
+    parameterMode: "static",
+    parameters: [],
     ...partial,
   };
 }
 
 export function createMetadataDraft(partial?: Partial<MetadataDraft>): MetadataDraft {
   const now = new Date();
-  const availableFrom = now.toISOString().slice(0, 16);
-  const availableUntil = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16);
+  const availableFrom = homeworkDateTimeInput(now.toISOString());
+  const availableUntil = homeworkDateTimeInput(new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString());
 
   return {
-    title: "מטלת בית ללא כותרת", // "Untitled Homework Set"
+    title: "מטלת בית ללא כותרת",
     courseId: "",
     availableFrom,
     availableUntil,
     visibility: "draft",
+    homeworkType: "sql",
     ...partial,
   };
 }

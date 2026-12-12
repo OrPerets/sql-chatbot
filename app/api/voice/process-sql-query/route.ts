@@ -1,5 +1,7 @@
+import { teachingPolicy } from "@/lib/openai/teaching-policy";
 import { NextRequest, NextResponse } from 'next/server';
 import OpenAI from 'openai';
+import { getVoiceRuntimeConfig, isVoiceFeatureEnabled } from '@/lib/openai/voice-config';
 
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
@@ -7,7 +9,7 @@ const openai = new OpenAI({
 
 export async function POST(request: NextRequest) {
   try {
-    const featureVoiceEnabled = process.env.FEATURE_VOICE === '1';
+    const featureVoiceEnabled = isVoiceFeatureEnabled();
     if (!featureVoiceEnabled) {
       return NextResponse.json({ error: 'Voice feature disabled' }, { status: 404 });
     }
@@ -48,11 +50,8 @@ async function processVoiceQuery(
   responseText: string;
 }> {
   
-  const systemPrompt = `You are Michael, an expert SQL tutor. A student has spoken to you with a voice query. 
+  const systemPrompt = `${teachingPolicy} A student has spoken to you with a voice query.
 
-Context: ${context || 'General SQL assistance'}
-Intent: ${intent}
-Student's spoken query: "${transcript}"
 
 Your task is to:
 1. Understand what the student is asking about SQL
@@ -79,13 +78,13 @@ Respond in JSON format:
 
   try {
     const completion = await openai.chat.completions.create({
-      model: 'gpt-4',
+      model: getVoiceRuntimeConfig().chained.responseModel,
       messages: [
         { role: 'system', content: systemPrompt },
-        { role: 'user', content: transcript }
+        { role: 'user', content: JSON.stringify({ transcript, context, intent }) }
       ],
-      temperature: 0.7,
-      max_tokens: 500
+
+      max_completion_tokens: 500
     });
 
     const responseContent = completion.choices[0]?.message?.content;

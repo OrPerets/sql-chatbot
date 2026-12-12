@@ -1,5 +1,7 @@
+import { teachingPolicy } from "@/lib/openai/teaching-policy";
 import { NextRequest, NextResponse } from 'next/server';
 import OpenAI from 'openai';
+import { getVoiceRuntimeConfig, isVoiceFeatureEnabled } from '@/lib/openai/voice-config';
 
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
@@ -7,7 +9,7 @@ const openai = new OpenAI({
 
 export async function POST(request: NextRequest) {
   try {
-    const featureVoiceEnabled = process.env.FEATURE_VOICE === '1';
+    const featureVoiceEnabled = isVoiceFeatureEnabled();
     if (!featureVoiceEnabled) {
       return NextResponse.json({ error: 'Voice feature disabled' }, { status: 404 });
     }
@@ -58,10 +60,8 @@ async function explainSQLQuery(
     ? `Results: ${JSON.stringify(results).slice(0, 200)}...` 
     : 'No results provided';
 
-  const systemPrompt = `You are Michael, an expert SQL tutor. Explain the following SQL query in a clear, educational way.
+  const systemPrompt = `${teachingPolicy} Explain the following SQL query in a clear, educational way.
 
-SQL Query: ${query}
-${resultsInfo}
 Language preference: ${language === 'he' ? 'Hebrew' : language === 'en' ? 'English' : 'Auto-detect and respond appropriately'}
 
 Provide a comprehensive explanation that includes:
@@ -87,12 +87,13 @@ Respond in JSON format:
 
   try {
     const completion = await openai.chat.completions.create({
-      model: 'gpt-4',
+      model: getVoiceRuntimeConfig().chained.responseModel,
       messages: [
-        { role: 'system', content: systemPrompt }
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: JSON.stringify({ query, resultsInfo }) }
       ],
-      temperature: 0.5,
-      max_tokens: 600
+
+      max_completion_tokens: 600
     });
 
     const responseContent = completion.choices[0]?.message?.content;

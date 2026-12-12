@@ -81,9 +81,19 @@ export async function getOrCreateAppVectorStoreId(): Promise<string> {
   return vectorStore.id;
 }
 
-export function buildFileSearchTool(vectorStoreId: string) {
+export const courseFileScope = () => process.env.MICHAEL_COURSE_ID?.trim() || "sql-course";
+
+export function buildFileSearchTool(vectorStoreId: string, instructor = false, assignment?: string) {
+  const courseRelease = { type: "eq" as const, key: "released_to_students", value: true };
+  const visibility = assignment ? { type: "or" as const, filters: [
+    courseRelease, { type: "eq" as const, key: "released_to_assignment", value: assignment },
+  ] } : courseRelease;
   return {
     type: "file_search" as const,
     vector_store_ids: [vectorStoreId],
+    ...(instructor ? {} : { filters: { type: "and" as const, filters: [
+      { type: "eq" as const, key: "course", value: courseFileScope() },
+      visibility,
+    ] } }),
   };
 }

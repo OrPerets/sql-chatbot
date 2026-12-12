@@ -1,399 +1,110 @@
+/** @jest-environment node */
 import { UsersService } from '@/lib/users'
-import { connectToDatabase, COLLECTIONS } from '@/lib/database'
-import crypto from 'crypto'
+import { digestToken, hashPassword, isAccountEmail, toPublicUser, verifyPassword } from '@/lib/password-credentials'
+import { migratePasswordCredentials } from '../../scripts/migrate-password-credentials'
+import { executeWithRetry } from '@/lib/database'
+import type { Db } from 'mongodb'
 
-// Mock the database module
-jest.mock('@/lib/database', () => ({
-  connectToDatabase: jest.fn(),
-  executeWithRetry: jest.fn(),
-  COLLECTIONS: {
-    USERS: 'users',
-    PASSWORD_RESET_TOKENS: 'password_reset_tokens'
+jest.mock('@/lib/database', () => ({ executeWithRetry: jest.fn(), COLLECTIONS: { USERS: 'users', PASSWORD_RESET_TOKENS: 'tokens' } }))
+const email = 'student@example.edu'
+const personal = 'a personal passphrase'
+const tokenFilter = (user: any, filter: any) => user.passwordSetup?.digest === filter['passwordSetup.digest'] &&
+  user.passwordSetup.expiresAt > filter['passwordSetup.expiresAt'].$gt
+
+function fixture(initial: Record<string, any>) {
+  const user = { _id: 'id', email, ...initial } as Record<string, any>
+  const collection = {
+    findOne: jest.fn(async (filter: any) => {
+      if ('passwordSetup.digest' in filter) return tokenFilter(user, filter) ? { email } : null
+      return filter.email === email || (filter.email instanceof RegExp && filter.email.test(email)) ? { ...user } : null
+    }),
+    updateOne: jest.fn(async (filter: any, update: any) => {
+      if ('passwordSetup.digest' in filter && !tokenFilter(user, filter)) return { modifiedCount: 0 }
+      if (filter.$or && user.passwordLinkRequests?.length >= 3 && user.passwordLinkRequests[0] > filter.$or[1]['passwordLinkRequests.0'].$lte) return { modifiedCount: 0 }
+      if ('password' in filter && user.password !== filter.password) return { modifiedCount: 0 }
+      Object.assign(user, update.$set)
+      for (const key of Object.keys(update.$unset ?? {})) delete user[key]
+      if (update.$push) user.passwordLinkRequests = [...(user.passwordLinkRequests ?? []), ...update.$push.passwordLinkRequests.$each].slice(-3)
+      if (update.$inc) user.credentialVersion = (user.credentialVersion ?? 0) + 1
+      return { modifiedCount: 1 }
+    }),
   }
-}))
-
-const mockConnectToDatabase = connectToDatabase as jest.MockedFunction<typeof connectToDatabase>
-const mockExecuteWithRetry = require('@/lib/database').executeWithRetry as jest.MockedFunction<any>
-
-describe('UsersService - Password Reset', () => {
-  let usersService: UsersService
-  let mockDb: any
-
-  beforeEach(() => {
-    mockDb = {
-      collection: jest.fn().mockReturnThis(),
-      findOne: jest.fn(),
-      insertOne: jest.fn(),
-      updateOne: jest.fn(),
-      countDocuments: jest.fn()
-    }
-
-    mockConnectToDatabase.mockResolvedValue({ client: {} as any, db: mockDb })
-    mockExecuteWithRetry.mockImplementation(async (operation) => {
-      return await operation(mockDb)
-    })
-
-    usersService = new UsersService(mockDb)
-  })
-
-  afterEach(() => {
-    jest.clearAllMocks()
-  })
-
-  describe('createPasswordResetToken', () => {
-    it('should create a password reset token for existing user', async () => {
-      const email = 'test@example.com'
-      const mockUser = { _id: '1', email, name: 'Test User' }
-      const mockToken = 'a'.repeat(64) // 32 bytes = 64 hex characters
-
-      // Mock crypto.randomBytes to return a buffer that when converted to hex gives mockToken
-      const originalRandomBytes = crypto.randomBytes
-      const mockBuffer = Buffer.from(mockToken, 'hex')
-      crypto.randomBytes = jest.fn().mockReturnValue(mockBuffer)
-
-      const usersCollection = {
-        findOne: jest.fn().mockResolvedValue(mockUser)
-      }
-      const tokensCollection = {
-        insertOne: jest.fn().mockResolvedValue({ insertedId: 'token-id' })
-      }
-
-      mockDb.collection.mockImplementation((collectionName) => {
-        if (collectionName === COLLECTIONS.USERS) {
-          return usersCollection
-        }
-        if (collectionName === COLLECTIONS.PASSWORD_RESET_TOKENS) {
-          return tokensCollection
-        }
-        return { findOne: jest.fn(), insertOne: jest.fn() }
-      })
-
-      const result = await usersService.createPasswordResetToken(email)
-
-      expect(result).toBe(mockToken)
-      expect(mockDb.collection).toHaveBeenCalledWith(COLLECTIONS.USERS)
-      expect(mockDb.collection).toHaveBeenCalledWith(COLLECTIONS.PASSWORD_RESET_TOKENS)
-      expect(usersCollection.findOne).toHaveBeenCalledWith({ email })
-      expect(tokensCollection.insertOne).toHaveBeenCalledWith({
-        email,
-        token: mockToken,
-        expiresAt: expect.any(Date),
-        used: false,
-        createdAt: expect.any(Date)
-      })
-
-      // Restore original crypto.randomBytes
-      crypto.randomBytes = originalRandomBytes
-    })
-
-    it('should throw error if user does not exist', async () => {
-      const email = 'nonexistent@example.com'
-
-      mockDb.collection.mockReturnValue({
-        findOne: jest.fn().mockResolvedValue(null)
-      })
-
-      await expect(usersService.createPasswordResetToken(email)).rejects.toThrow('User not found')
-      expect(mockDb.collection().findOne).toHaveBeenCalledWith({ email })
-    })
-
-    it('should generate token with 1 hour expiration', async () => {
-      const email = 'test@example.com'
-      const mockUser = { _id: '1', email, name: 'Test User' }
-      const mockToken = 'a'.repeat(64) // 32 bytes = 64 hex characters
-
-      const originalRandomBytes = crypto.randomBytes
-      const mockBuffer = Buffer.from(mockToken, 'hex')
-      crypto.randomBytes = jest.fn().mockReturnValue(mockBuffer)
-
-      const usersCollection = {
-        findOne: jest.fn().mockResolvedValue(mockUser)
-      }
-      const tokensCollection = {
-        insertOne: jest.fn().mockResolvedValue({ insertedId: 'token-id' })
-      }
-
-      mockDb.collection.mockImplementation((collectionName) => {
-        if (collectionName === COLLECTIONS.USERS) {
-          return usersCollection
-        }
-        if (collectionName === COLLECTIONS.PASSWORD_RESET_TOKENS) {
-          return tokensCollection
-        }
-        return { findOne: jest.fn(), insertOne: jest.fn() }
-      })
-
-      const beforeTime = new Date()
-      await usersService.createPasswordResetToken(email)
-      const afterTime = new Date()
-
-      const insertCall = tokensCollection.insertOne.mock.calls[0][0]
-      const expiresAt = insertCall.expiresAt
-
-      expect(expiresAt.getTime()).toBeGreaterThan(beforeTime.getTime() + 59 * 60 * 1000) // At least 59 minutes
-      expect(expiresAt.getTime()).toBeLessThan(afterTime.getTime() + 61 * 60 * 1000) // At most 61 minutes
-
-      crypto.randomBytes = originalRandomBytes
-    })
-  })
-
-  describe('validatePasswordResetToken', () => {
-    it('should return valid for unused, non-expired token', async () => {
-      const token = 'valid-token-123'
-      const email = 'test@example.com'
-      const mockTokenDoc = {
-        _id: 'token-id',
-        email,
-        token,
-        expiresAt: new Date(Date.now() + 30 * 60 * 1000), // 30 minutes from now
-        used: false,
-        createdAt: new Date()
-      }
-
-      mockDb.collection.mockReturnValue({
-        findOne: jest.fn().mockResolvedValue(mockTokenDoc)
-      })
-
-      const result = await usersService.validatePasswordResetToken(token)
-
-      expect(result).toEqual({
-        valid: true,
-        email
-      })
-      expect(mockDb.collection).toHaveBeenCalledWith(COLLECTIONS.PASSWORD_RESET_TOKENS)
-      expect(mockDb.collection().findOne).toHaveBeenCalledWith({ token })
-    })
-
-    it('should return invalid for non-existent token', async () => {
-      const token = 'nonexistent-token'
-
-      mockDb.collection.mockReturnValue({
-        findOne: jest.fn().mockResolvedValue(null)
-      })
-
-      const result = await usersService.validatePasswordResetToken(token)
-
-      expect(result).toEqual({
-        valid: false,
-        error: 'Invalid token'
-      })
-    })
-
-    it('should return invalid for used token', async () => {
-      const token = 'used-token-123'
-      const mockTokenDoc = {
-        _id: 'token-id',
-        email: 'test@example.com',
-        token,
-        expiresAt: new Date(Date.now() + 30 * 60 * 1000),
-        used: true,
-        createdAt: new Date()
-      }
-
-      mockDb.collection.mockReturnValue({
-        findOne: jest.fn().mockResolvedValue(mockTokenDoc)
-      })
-
-      const result = await usersService.validatePasswordResetToken(token)
-
-      expect(result).toEqual({
-        valid: false,
-        error: 'Token already used'
-      })
-    })
-
-    it('should return invalid for expired token', async () => {
-      const token = 'expired-token-123'
-      const mockTokenDoc = {
-        _id: 'token-id',
-        email: 'test@example.com',
-        token,
-        expiresAt: new Date(Date.now() - 30 * 60 * 1000), // 30 minutes ago
-        used: false,
-        createdAt: new Date()
-      }
-
-      mockDb.collection.mockReturnValue({
-        findOne: jest.fn().mockResolvedValue(mockTokenDoc)
-      })
-
-      const result = await usersService.validatePasswordResetToken(token)
-
-      expect(result).toEqual({
-        valid: false,
-        error: 'Token expired'
-      })
-    })
-  })
-
-  describe('applyPasswordResetToken', () => {
-    it('should successfully reset password with valid token', async () => {
-      const token = 'valid-token-123'
-      const newPassword = 'newpassword123'
-      const email = 'test@example.com'
-      const mockTokenDoc = {
-        _id: 'token-id',
-        email,
-        token,
-        expiresAt: new Date(Date.now() + 30 * 60 * 1000),
-        used: false,
-        createdAt: new Date()
-      }
-
-      mockDb.collection.mockReturnValue({
-        findOne: jest.fn().mockResolvedValue(mockTokenDoc),
-        updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 })
-      })
-
-      // Mock updatePassword method
-      const updatePasswordSpy = jest.spyOn(usersService, 'updatePassword').mockResolvedValue({ modifiedCount: 1 })
-
-      const result = await usersService.applyPasswordResetToken(token, newPassword)
-
-      expect(result).toEqual({
-        success: true
-      })
-      expect(updatePasswordSpy).toHaveBeenCalledWith(email, newPassword)
-      expect(mockDb.collection().updateOne).toHaveBeenCalledWith(
-        { token },
-        { $set: { used: true } }
-      )
-
-      updatePasswordSpy.mockRestore()
-    })
-
-    it('should return error for invalid token', async () => {
-      const token = 'invalid-token'
-      const newPassword = 'newpassword123'
-
-      mockDb.collection.mockReturnValue({
-        findOne: jest.fn().mockResolvedValue(null)
-      })
-
-      const result = await usersService.applyPasswordResetToken(token, newPassword)
-
-      expect(result).toEqual({
-        success: false,
-        error: 'Invalid or expired token'
-      })
-    })
-
-    it('should return error if password update fails', async () => {
-      const token = 'valid-token-123'
-      const newPassword = 'newpassword123'
-      const email = 'test@example.com'
-      const mockTokenDoc = {
-        _id: 'token-id',
-        email,
-        token,
-        expiresAt: new Date(Date.now() + 30 * 60 * 1000),
-        used: false,
-        createdAt: new Date()
-      }
-
-      mockDb.collection.mockReturnValue({
-        findOne: jest.fn().mockResolvedValue(mockTokenDoc)
-      })
-
-      // Mock updatePassword to return 0 modified count
-      const updatePasswordSpy = jest.spyOn(usersService, 'updatePassword').mockResolvedValue({ modifiedCount: 0 })
-
-      const result = await usersService.applyPasswordResetToken(token, newPassword)
-
-      expect(result).toEqual({
-        success: false,
-        error: 'Failed to update password'
-      })
-
-      updatePasswordSpy.mockRestore()
-    })
-  })
-
-  describe('checkPasswordResetRateLimit', () => {
-    it('should allow request when under rate limit', async () => {
-      const email = 'test@example.com'
-
-      mockDb.collection.mockReturnValue({
-        countDocuments: jest.fn().mockResolvedValue(2) // Under limit of 3
-      })
-
-      const result = await usersService.checkPasswordResetRateLimit(email)
-
-      expect(result).toEqual({
-        allowed: true
-      })
-      expect(mockDb.collection().countDocuments).toHaveBeenCalledWith({
-        email,
-        createdAt: { $gte: expect.any(Date) }
-      })
-    })
-
-    it('should deny request when at rate limit', async () => {
-      const email = 'test@example.com'
-      const oneHourAgo = new Date(Date.now() - 30 * 60 * 1000) // 30 minutes ago
-      const oldestToken = {
-        _id: 'oldest-token',
-        email,
-        createdAt: oneHourAgo
-      }
-
-      const tokensCollection = {
-        countDocuments: jest.fn().mockResolvedValue(3), // At limit
-        findOne: jest.fn().mockResolvedValue(oldestToken)
-      }
-
-      mockDb.collection.mockReturnValue(tokensCollection)
-
-      const result = await usersService.checkPasswordResetRateLimit(email)
-
-      expect(result.allowed).toBe(false)
-      expect(result.remainingTime).toBeGreaterThan(0)
-      expect(result.remainingTime).toBeLessThanOrEqual(60) // Should be less than 60 minutes
-    })
-
-    it('should deny request when over rate limit', async () => {
-      const email = 'test@example.com'
-      const oneHourAgo = new Date(Date.now() - 30 * 60 * 1000) // 30 minutes ago
-      const oldestToken = {
-        _id: 'oldest-token',
-        email,
-        createdAt: oneHourAgo
-      }
-
-      const tokensCollection = {
-        countDocuments: jest.fn().mockResolvedValue(5), // Over limit
-        findOne: jest.fn().mockResolvedValue(oldestToken)
-      }
-
-      mockDb.collection.mockReturnValue(tokensCollection)
-
-      const result = await usersService.checkPasswordResetRateLimit(email)
-
-      expect(result.allowed).toBe(false)
-      expect(result.remainingTime).toBeDefined()
-    })
-
-    it('should calculate remaining time correctly', async () => {
-      const email = 'test@example.com'
-      const thirtyMinutesAgo = new Date(Date.now() - 30 * 60 * 1000)
-      const oldestToken = {
-        _id: 'oldest-token',
-        email,
-        createdAt: thirtyMinutesAgo
-      }
-
-      const tokensCollection = {
-        countDocuments: jest.fn().mockResolvedValue(3),
-        findOne: jest.fn().mockResolvedValue(oldestToken)
-      }
-
-      mockDb.collection.mockReturnValue(tokensCollection)
-
-      const result = await usersService.checkPasswordResetRateLimit(email)
-
-      expect(result.allowed).toBe(false)
-      expect(result.remainingTime).toBeGreaterThan(25) // Should be around 30 minutes
-      expect(result.remainingTime).toBeLessThan(35)
-    })
-  })
+  const db = { collection: () => collection } as unknown as Db
+  ;(executeWithRetry as jest.Mock).mockImplementation(fn => fn(db))
+  return { user, service: new UsersService(db), collection }
+}
+
+test('salts verifiers individually and rejects malformed encodings', async () => {
+  const a = await hashPassword(personal)
+  const b = await hashPassword(personal)
+  expect(b).not.toBe(a)
+  expect(await verifyPassword(personal, a)).toBe(true)
+  expect(await verifyPassword('wrong', a)).toBe(false)
+  expect(await verifyPassword(personal, 'scrypt-v1$bad')).toBe(false)
+})
+
+test.each(['shenkar', 'DEFAULT123', ' Shenkar '])('legacy roster password cannot authenticate', async password => {
+  const { service } = fixture({ password })
+  expect(await service.authenticate(email, password)).toBeNull()
+})
+
+test('upgrades a personal legacy password with a conditional write', async () => {
+  const { service, user, collection } = fixture({ password: personal })
+  expect(await service.authenticate(email, personal)).toBeTruthy()
+  expect(user.password).toBeUndefined()
+  expect(await verifyPassword(personal, user.passwordHash)).toBe(true)
+  expect(collection.updateOne.mock.calls[0][0]).toMatchObject({ _id: 'id', password: personal, passwordHash: { $exists: false } })
+  expect(await service.authenticate(email, 'incorrect')).toBeNull()
+})
+
+test('only the most recent setup link works and concurrent redemption changes the password once', async () => {
+  const { service, user } = fixture({ password: 'shenkar' })
+  const old = await service.createPasswordResetToken(email)
+  const issued = await service.createPasswordResetToken(email)
+  expect(issued?.token).toMatch(/^[a-f0-9]{64}$/)
+  expect(user.passwordSetup.digest).toBe(digestToken(issued!.token))
+  expect(JSON.stringify(user)).not.toContain(issued!.token)
+  expect((await service.validatePasswordResetToken(old!.token)).valid).toBe(false)
+  expect((await service.applyPasswordResetToken(issued!.token, 'weak')).success).toBe(false)
+  const results = await Promise.all([1, 2].map(() => service.applyPasswordResetToken(issued!.token, personal)))
+  expect(results.filter(r => r.success)).toHaveLength(1)
+  expect(user).not.toHaveProperty('password')
+  expect(user).not.toHaveProperty('passwordSetup')
+  expect(user.credentialVersion).toBe(1)
+  expect(await verifyPassword(personal, user.passwordHash)).toBe(true)
+})
+
+test('expired links cannot be used and issuance limits apply to the account', async () => {
+  const { service, user } = fixture({})
+  const first = await service.createPasswordResetToken(email)
+  user.passwordSetup.expiresAt = new Date(0)
+  expect((await service.applyPasswordResetToken(first!.token, personal)).success).toBe(false)
+  await service.createPasswordResetToken(email)
+  await service.createPasswordResetToken(email)
+  expect(await service.createPasswordResetToken(email)).toBeNull()
+})
+
+test('public account details exclude all credential metadata and mail accepts one address', () => {
+  expect(toPublicUser({ email, password: 'p', passwordHash: 'h', passwordSetup: {}, passwordLinkRequests: [], credentialVersion: 1, accountEmailKey: email })).toEqual({ email })
+  expect(isAccountEmail('student+lab@example.edu')).toBe(true)
+  expect(isAccountEmail('student@example.edu,copy@example.edu')).toBe(false)
+})
+
+test('migration previews without writes and applies conditional changes to each kind of legacy row', async () => {
+  const rows = [{ _id: 1, password: 'default123' }, { _id: 2, password: personal }, { _id: 3, password: 'stale', passwordHash: 'already-hashed' }]
+  const users = {
+    find: () => rows, createIndex: jest.fn(),
+    updateOne: jest.fn().mockResolvedValueOnce({ modifiedCount: 1 }).mockResolvedValueOnce({ modifiedCount: 0 }).mockResolvedValueOnce({ modifiedCount: 1 }),
+  }
+  const tokens = { countDocuments: jest.fn().mockResolvedValue(2), deleteMany: jest.fn().mockResolvedValue({ deletedCount: 2 }) }
+  const db = { collection: (name: string) => name === 'users' ? users : tokens } as unknown as Db
+  expect(await migratePasswordCredentials(db)).toMatchObject({ setupRequired: 1, personal: 1, stalePlaintext: 1, changed: 0, legacyTokens: 2 })
+  expect(users.updateOne).not.toHaveBeenCalled()
+  expect(tokens.deleteMany).not.toHaveBeenCalled()
+  expect(await migratePasswordCredentials(db, true)).toMatchObject({ changed: 2, concurrentlyChanged: 1 })
+  const [retired, migrated, stale] = users.updateOne.mock.calls
+  expect(retired[1]).toMatchObject({ $unset: { password: '' }, $inc: { credentialVersion: 1 } })
+  expect(migrated[0]).toMatchObject({ password: personal, passwordHash: { $exists: false } })
+  expect(await verifyPassword(personal, migrated[1].$set.passwordHash)).toBe(true)
+  expect(stale[1]).toEqual({ $unset: { password: '' } })
 })

@@ -1,7 +1,6 @@
 import { MongoClient, Db, ServerApiVersion } from 'mongodb';
 
 // Database connection configuration
-const MONGODB_URI = process.env.MONGODB_URI || `mongodb+srv://${process.env.DB_USERNAME || 'sql-admin'}:${process.env.DB_PASSWORD || 'SMff5PqhhoVbX6z7'}@sqlmentor.ydqmecv.mongodb.net/?retryWrites=true&w=majority&appName=SQLMentor`;
 const DB_NAME = process.env.DB_NAME || 'experiment';
 
 // Use globalThis for Vercel serverless - persists across function invocations
@@ -94,6 +93,9 @@ async function logConnectionStats(client: MongoClient): Promise<void> {
  * Uses singleton pattern with connection caching for optimal performance
  */
 export async function connectToDatabase(): Promise<{ client: MongoClient; db: Db }> {
+  const uri = process.env.MONGODB_URI?.trim();
+  if (!uri) throw new Error("MONGODB_URI is required");
+
   // Use globalThis for Vercel serverless - this persists across function invocations
   // Check if we have a cached connection and it's still connected, reuse it
   if (globalThis._mongoClient && globalThis._mongoDb) {
@@ -142,7 +144,7 @@ export async function connectToDatabase(): Promise<{ client: MongoClient; db: Db
       }
       
       // Create new client with optimized settings for M0 cluster
-      const client = new MongoClient(MONGODB_URI, {
+      const client = new MongoClient(uri, {
         serverApi: {
           version: ServerApiVersion.v1,
           strict: true,
@@ -295,6 +297,8 @@ export const COLLECTIONS = {
   USER_FORMS: 'UserForms',
   STATUS: 'Status',
   COINS_STATUS: 'CoinsStatus',
+  COINS_LEDGER: 'CoinsLedger',
+  SQL_COIN_CHALLENGES: 'SqlCoinChallenges',
   PRACTICE_TABLES: 'practiceTables',
   PRACTICE_QUERIES: 'practiceQueries',
   PRACTICE_ATTEMPTS: 'practiceAttempts',
@@ -305,11 +309,19 @@ export const COLLECTIONS = {
   // Sprint 2: Student Profiles Management System
   STUDENT_PROFILES: 'student_profiles',
   STUDENT_ACTIVITIES: 'student_activities',
+  STUDENT_PREFERENCES: 'student_preferences',
   CONVERSATION_SUMMARIES: 'conversation_summaries',
+  STUDENT_NOTES: 'student_notes',
+  LEARNING_SUMMARIES: 'learning_summaries',
+  LEARNING_QUIZZES: 'learning_quizzes',
+  LEARNING_QUIZ_RESULTS: 'learning_quiz_results',
   // Security collections
   RATE_LIMITS: 'rate_limits',
   IP_RATE_LIMITS: 'ip_rate_limits',
   SECURITY_EVENTS: 'security_events',
   // Submitted students tracking (for PDF report delivery)
   SUBMITTED: 'submitted',
+  EXTRA_TIME_ACCOMMODATIONS: 'exam_extra_time_accommodations',
+  HOMEWORK_ACCESS_OVERRIDES: 'homework_access_overrides',
+  HOMEWORK_SUBMISSION_ARCHIVES: 'homework_submission_archives',
 } as const;

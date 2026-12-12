@@ -2,16 +2,15 @@
 
 import { connectToDatabase, COLLECTIONS } from '../lib/database';
 import * as fs from 'fs';
-import { ObjectId } from 'mongodb';
+import { selectRosterFields } from './roster-fields';
 
 /**
- * Clear users collection and upload cleaned users data from JSON file
+ * Import roster profiles while retaining the existing account identities and credentials.
  */
 
 interface UserDocument {
   _id?: string;
   email: string;
-  password?: string;
   firstName?: string;
   lastName?: string;
   isFirst?: boolean;
@@ -40,53 +39,20 @@ async function uploadUsersToMongo(jsonFilePath: string): Promise<void> {
     
     console.log(`📊 Found ${data.documents.length} users in JSON file`);
     
-    // Clear the existing users collection
-    console.log('🗑️ Clearing existing users collection...');
-    const deleteResult = await db.collection(COLLECTIONS.USERS).deleteMany({});
-    console.log(`✅ Deleted ${deleteResult.deletedCount} existing users`);
-    
-    // Prepare users for insertion
-    console.log('🔄 Preparing users for insertion...');
-    const usersToInsert = data.documents.map(user => {
-      const { _id, ...userDoc } = user;
-      // MongoDB will generate new _id values
-      return userDoc as any;
-    });
-    
-    // Insert all users
-    console.log(`📤 Inserting ${usersToInsert.length} users into MongoDB...`);
-    const insertResult = await db.collection(COLLECTIONS.USERS).insertMany(usersToInsert);
-    
-    console.log(`✅ Successfully inserted ${insertResult.insertedCount} users`);
-    console.log(`📊 Inserted IDs: ${Object.keys(insertResult.insertedIds).length} new documents`);
-    
-    // Verify the insertion
-    console.log('🔍 Verifying insertion...');
-    const count = await db.collection(COLLECTIONS.USERS).countDocuments();
-    console.log(`✅ Users collection now contains ${count} users`);
-    
-    // Show some sample inserted users
-    console.log('\n👥 Sample of inserted users:');
-    const sampleUsers = await db.collection(COLLECTIONS.USERS).find({}).limit(3).toArray();
-    sampleUsers.forEach((user, index) => {
-      console.log(`  User ${index + 1}:`);
-      console.log(`    _id: ${user._id}`);
-      console.log(`    email: ${user.email}`);
-      console.log(`    firstName: ${user.firstName}`);
-      console.log(`    lastName: ${user.lastName}`);
-      console.log('');
-    });
-    
-    // Show statistics
-    console.log('📊 Upload Statistics:');
-    console.log(`  - Users deleted: ${deleteResult.deletedCount}`);
-    console.log(`  - Users inserted: ${insertResult.insertedCount}`);
-    console.log(`  - Total in collection: ${count}`);
-    
-    if (insertResult.insertedCount !== usersToInsert.length) {
-      console.warn(`⚠️ Warning: Expected to insert ${usersToInsert.length} users, but inserted ${insertResult.insertedCount}`);
+    const users = db.collection(COLLECTIONS.USERS);
+    for (const row of data.documents) {
+      const email = row.email?.trim().toLowerCase();
+      if (!email) throw new Error('A roster row is missing its email');
+      const profile = selectRosterFields(row);
+      for (const key of ['_id', 'id', 'isFirst']) delete profile[key];
+      // Preserve an existing learner's identity, password and pending setup link.
+      await users.updateOne(
+        { email },
+        { $set: { ...profile, email, accountEmailKey: email }, $setOnInsert: { isFirst: true } },
+        { upsert: true, collation: { locale: 'en', strength: 2 } },
+      );
     }
-    
+    console.log(`Imported ${data.documents.length} roster entries.`);
   } catch (error) {
     console.error('❌ Error uploading users to MongoDB:', error);
     throw error;
@@ -105,7 +71,6 @@ async function main() {
     }
     
     console.log('🚀 Starting MongoDB users upload process...');
-    console.log('⚠️ This will DELETE ALL existing users and replace them with the JSON data!');
     
     await uploadUsersToMongo(jsonFilePath);
     

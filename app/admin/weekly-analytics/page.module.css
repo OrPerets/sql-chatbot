@@ -45,7 +45,7 @@
 .refreshButton {
   border: none;
   border-radius: 10px;
-  background: #1d4ed8;
+  background: var(--michael-action-gradient);
   color: #fff;
   padding: 10px 18px;
   font-weight: 600;
@@ -217,7 +217,7 @@
   width: 32px;
   height: 32px;
   border-radius: 10px;
-  background: #1d4ed8;
+  background: var(--michael-action-gradient);
   color: #fff;
   display: inline-flex;
   align-items: center;
@@ -782,7 +782,7 @@
 .primaryButton {
   border: none;
   border-radius: 10px;
-  background: #1d4ed8;
+  background: var(--michael-action-gradient);
   color: #fff;
   padding: 10px 18px;
   font-weight: 600;

@@ -32,7 +32,7 @@
 }
 
 .backLink:hover {
-  color: #2e83e6;
+  color: var(--michael-blue);
 }
 
 .titleSection {
@@ -42,7 +42,7 @@
 }
 
 .titleIcon {
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  background: var(--michael-action-gradient);
   color: white;
   width: 3rem;
   height: 3rem;
@@ -50,7 +50,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 8px rgba(16, 185, 129, 0.3);
+  box-shadow: 0 4px 8px rgba(29, 78, 216, 0.3);
 }
 
 .title {
@@ -181,7 +181,7 @@
 .countNumber {
   font-size: 2.5rem;
   font-weight: 700;
-  color: #2e83e6;
+  color: var(--michael-blue);
   line-height: 1;
 }
 
@@ -247,8 +247,8 @@
   gap: 0.5rem;
   padding: 0.75rem 1.5rem;
   background: white;
-  color: #2e83e6;
-  border: 2px solid #2e83e6;
+  color: var(--michael-blue);
+  border: 2px solid var(--michael-blue);
   border-radius: 8px;
   font-weight: 500;
   text-decoration: none;
@@ -259,7 +259,7 @@
 .previewButton:hover {
   background: #eff6ff;
   transform: translateY(-1px);
-  box-shadow: 0 4px 8px rgba(46, 131, 230, 0.2);
+  box-shadow: 0 4px 8px rgba(29, 78, 216, 0.2);
 }
 
 .publishButton {
@@ -267,7 +267,7 @@
   align-items: center;
   gap: 0.5rem;
   padding: 0.75rem 2rem;
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  background: var(--michael-action-gradient);
   color: white;
   border: none;
   border-radius: 8px;
@@ -275,12 +275,13 @@
   font-size: 1rem;
   cursor: pointer;
   transition: all 0.2s;
-  box-shadow: 0 4px 8px rgba(16, 185, 129, 0.3);
+  box-shadow: 0 4px 8px rgba(29, 78, 216, 0.3);
 }
 
 .publishButton:hover:not(:disabled) {
+  background: var(--michael-gradient-hover);
   transform: translateY(-2px);
-  box-shadow: 0 6px 12px rgba(16, 185, 129, 0.4);
+  box-shadow: 0 6px 12px rgba(29, 78, 216, 0.4);
 }
 
 .publishButton:active:not(:disabled) {
@@ -320,7 +321,7 @@
   width: 2rem;
   height: 2rem;
   border: 3px solid #e2e8f0;
-  border-top: 3px solid #10b981;
+  border-top: 3px solid var(--michael-blue);
   border-radius: 50%;
   animation: spin 1s linear infinite;
 }
@@ -390,7 +391,7 @@
   gap: 0.5rem;
   margin-top: 1rem;
   padding: 0.75rem 1.5rem;
-  background: #2e83e6;
+  background: var(--michael-action-gradient);
   color: white;
   border: none;
   border-radius: 8px;

@@ -1,5 +1,7 @@
+import { chatActor, ownsChat } from "@/lib/chat-access";
 import { NextResponse } from 'next/server'
-import { getChatMessages, saveChatMessage } from '@/lib/chat'
+import { getChatMessages, saveChatMessage, updateChatSessionOpenAIState } from '@/lib/chat'
+import type { ResponseCitation, ResponseTurnMetadata } from '@/lib/openai/contracts'
 import { ObjectId } from 'mongodb'
 
 function isValidSessionId(sessionId: string) {
@@ -7,12 +9,14 @@ function isValidSessionId(sessionId: string) {
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ sessionId: string }> }
 ) {
   try {
     const params = await context.params
     const { sessionId } = params
+    const actor = await chatActor(request)
+    if (!actor || !await ownsChat(sessionId, actor)) return NextResponse.json({ error: "Chat unavailable" }, { status: 404 })
     if (!isValidSessionId(sessionId)) {
       return NextResponse.json({ error: 'Invalid sessionId' }, { status: 400 })
     }
@@ -32,6 +36,8 @@ export async function POST(
   try {
     const params = await context.params
     const { sessionId } = params
+    const actor = await chatActor(request)
+    if (!actor || !await ownsChat(sessionId, actor)) return NextResponse.json({ error: "Chat unavailable" }, { status: 404 })
     if (!isValidSessionId(sessionId)) {
       return NextResponse.json({ error: 'Invalid sessionId' }, { status: 400 })
     }
@@ -39,13 +45,41 @@ export async function POST(
     const body = await request.json()
     const role = body.role
     const text = body.message || body.text
-    const userId = body.userId
+    const userId = actor.id
+    const citations = Array.isArray(body.citations)
+      ? (body.citations as ResponseCitation[])
+      : []
+    const metadata =
+      body.metadata && typeof body.metadata === 'object'
+        ? (body.metadata as ResponseTurnMetadata)
+        : null
+    const structuredContent =
+      body.structuredContent && typeof body.structuredContent === 'object'
+        ? body.structuredContent
+        : null
     
     if (!role || !text) {
       return NextResponse.json({ error: 'role and message are required' }, { status: 400 })
     }
     
-    const message = await saveChatMessage(sessionId, role, text)
+    const message = await saveChatMessage(sessionId, role, text, {
+      citations,
+      metadata,
+      structuredContent,
+    })
+
+    if (role === 'assistant' && metadata?.sessionId) {
+      await updateChatSessionOpenAIState(sessionId, {
+        sessionId: metadata.sessionId,
+        lastResponseId: metadata.responseId || null,
+        canonicalStateStrategy: 'previous_response_id',
+        store: metadata.store,
+        truncation: metadata.truncation || null,
+        promptCacheKey: metadata.promptCacheKey || null,
+        safetyIdentifier: metadata.safetyIdentifier || null,
+        updatedAt: new Date(),
+      })
+    }
     
     // Track student activity for AI analysis (Sprint 3)
     if (userId && role === 'user') {

@@ -5,6 +5,12 @@
 import { NextRequest } from 'next/server';
 import { POST, GET } from '@/app/api/submissions/[setId]/analyze/route';
 
+jest.mock("@/lib/session-auth", () => ({
+  resolveAuthenticatedSession: async () => ({
+    userId: "staff", user: { id: "staff", role: "instructor", email: "staff@example.test" },
+  }),
+}));
+
 // Mock the services
 jest.mock('@/lib/ai-analysis');
 jest.mock('@/lib/submissions');
@@ -137,6 +143,7 @@ describe('/api/submissions/[setId]/analyze', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockSubmissionsService.getSubmissionById.mockResolvedValue(mockSubmission);
     // Ensure all mock methods return arrays by default
     mockAnalysisService.getAnalysisResultsForSubmission.mockResolvedValue([]);
     mockAnalysisService.getAnalysisResultsForStudent.mockResolvedValue([]);

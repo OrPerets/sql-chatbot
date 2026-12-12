@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import Link from "next/link";
+import { Lightbulb } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getHomeworkQuestions, getHomeworkSet } from "@/app/homework/services/homeworkService";
 import { getDataset } from "@/app/homework/services/datasetService";
@@ -264,6 +265,7 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
       noSampleRows: isEnglish ? "No sample rows were defined for this table." : "לא הוגדרו שורות דוגמה לטבלה זו.",
       question: isEnglish ? "Question" : "שאלה",
       openingHint: isEnglish ? "Opening hint..." : "פותח רמז...",
+      hintActionLabel: isEnglish ? "Hint" : "רמז",
       showHint: isEnglish ? "Show hint" : "הצג רמז",
       hintCostPrefix: isEnglish ? "Cost:" : "עלות פתיחה:",
       coin: isEnglish ? "coin" : "מטבע",
@@ -364,13 +366,24 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
 
   const questionsQuery = useQuery({
     queryKey: ["homework", setId, "questions", studentId],
-    queryFn: () => getHomeworkQuestions(setId, studentId),
+    queryFn: () => getHomeworkQuestions(setId, studentId, isPreviewContext),
   });
 
   const submissionQuery = useQuery({
     queryKey: ["submission", setId, studentId],
     queryFn: () => getSubmission(setId, studentId),
-    enabled: Boolean(setId && studentId),
+    enabled: Boolean(setId && studentId) && !isPreviewContext,
+    initialData: isPreviewContext
+      ? {
+          id: "preview-" + setId,
+          studentId,
+          homeworkSetId: setId,
+          attemptNumber: 1,
+          answers: {},
+          overallScore: 0,
+          status: "in_progress" as const,
+        }
+      : undefined,
   });
   const coinsConfigQuery = useQuery<CoinsConfigResponse>({
     queryKey: ["coins-config", "homework-hints"],
@@ -516,6 +529,7 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
 
   const finalizeAnalytics = useCallback(
     async (questionId: string) => {
+      if (isPreviewContext) return;
       const state = analyticsRef.current[questionId];
       if (!state) return;
 
@@ -559,7 +573,7 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
         console.error("Failed to submit question analytics", error);
       }
     },
-    [setId, studentId, submissionQuery.data]
+    [setId, studentId, submissionQuery.data, isPreviewContext]
   );
 
   useEffect(() => {
@@ -649,22 +663,7 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
         return updatedSubmission;
       });
       
-      // Save the result to the database
-      try {
-        const updatedSubmission = queryClient.getQueryData<Submission>(["submission", setId, studentId]);
-        if (updatedSubmission) {
-          await saveSubmissionDraft(setId, {
-            studentId,
-            answers: updatedSubmission.answers,
-          });
-          console.log("💾 Saved execution result to database");
-        }
-      } catch (error) {
-        console.error("⚠️ Failed to save execution result to database:", error);
-        // Don't fail the whole operation if save fails - the cache is already updated
-      }
-      
-      queryClient.invalidateQueries({ queryKey: ["submission", setId, studentId] });
+      if (!isPreviewContext) queryClient.invalidateQueries({ queryKey: ["submission", setId, studentId] });
     },
     onError: (error) => {
       console.error("❌ SQL execution failed", error);
@@ -754,6 +753,7 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
 
   const scheduleAutosave = useCallback(
     (questionId: string, value: string) => {
+      if (isPreviewContext) return;
       const pending = pendingRef.current[questionId];
       if (pending) {
         window.clearTimeout(pending.timer);
@@ -766,7 +766,7 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
         }, AUTOSAVE_DELAY),
       };
     },
-    [autosaveMutation],
+    [autosaveMutation, isPreviewContext],
   );
 
   useEffect(() => clearPendingSaves, [clearPendingSaves]);
@@ -831,7 +831,7 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
     console.log("🔴 handleExecute called", {
       activeQuestionId,
       hasSubmission: !!submissionQuery.data,
-      sql: editorValues[activeQuestionId]
+      sql: activeQuestionId ? editorValues[activeQuestionId] : undefined
     });
     
     if (!activeQuestionId) {
@@ -851,13 +851,14 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
 
     executeMutation.mutate({
       setId,
+      preview: isPreviewContext,
       submissionId: submissionQuery.data.id,
       questionId: activeQuestionId,
       sql,
       studentId,
       attemptNumber: submissionQuery.data.attemptNumber,
     });
-  }, [activeQuestionId, clearPendingSave, editorValues, executeMutation, recordExecutionStart, setId, studentId, submissionQuery.data]);
+  }, [activeQuestionId, clearPendingSave, editorValues, executeMutation, recordExecutionStart, setId, studentId, submissionQuery.data, isPreviewContext]);
 
   const submission = submissionQuery.data;
   const homework = homeworkQuery.data;
@@ -1039,7 +1040,9 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
       <SubmittedPage 
         homeworkTitle={homework?.title}
         submittedAt={submission.submittedAt}
-        studentId={studentId}
+        report={submission.releasedFeedback}
+        releasedAt={submission.releasedAt}
+        legacyScore={submission.status === "graded" && !submission.releasedAt ? submission.overallScore : undefined}
       />
     );
   }
@@ -1200,37 +1203,6 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
                     {resolvedExpectedOutputDescription}
                   </p>
                 )}
-                {homeworkHintsEnabled ? (
-                  <div className={styles.questionSummaryActions}>
-                    <button
-                      type="button"
-                      className={styles.hintButton}
-                      onClick={() =>
-                        activeQuestionId &&
-                        hintMutation.mutate({
-                          questionId: activeQuestionId,
-                          questionPrompt: activeQuestionText,
-                        })
-                      }
-                      disabled={!activeQuestionId || hintMutation.isPending}
-                    >
-                      {hintMutation.isPending ? runnerText.openingHint : runnerText.showHint}
-                    </button>
-                    <span className={styles.hintMeta}>
-                      {runnerText.hintCostPrefix} {homeworkHintCost} {runnerText.coin}
-                    </span>
-                  </div>
-                ) : null}
-                {hintErrorMessage ? (
-                  <p className={styles.hintErrorText} role="alert">
-                    {hintErrorMessage}
-                  </p>
-                ) : null}
-                {hintSuccessMessage ? (
-                  <p className={styles.hintSuccessText} role="status">
-                    {hintSuccessMessage}
-                  </p>
-                ) : null}
               </div>
             ) : (
               <h3>{t("runner.question.placeholder")}</h3>
@@ -1262,6 +1234,15 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
                 <div dir="ltr" style={{ width: '100%', height: '100%' }}>
                   <Editor
                     height="260px"
+                    loading={isPreviewContext ? (
+                      <textarea
+                        aria-label="SQL בתצוגת סטודנט"
+                        dir="ltr"
+                        style={{width:"100%", minHeight:250, padding:12, fontFamily:"monospace"}}
+                        value={activeQuestionId ? (editorValues[activeQuestionId] || "") : ""}
+                        onChange={event => {if (activeQuestionId) handleSqlChange(activeQuestionId, event.target.value);}}
+                      />
+                    ) : undefined}
                     value={activeQuestionId ? (editorValues[activeQuestionId] || "") : ""}
                     defaultLanguage="sql"
                     options={{
@@ -1318,23 +1299,65 @@ export function RunnerClient({ setId, studentId }: RunnerClientProps) {
                   {direction === "rtl" ? " ←" : " →"}
                 </button>
               </div>
-              
-              {!isRelationalAlgebra && (
-                <button
-                  type="button"
-                  className={styles.runButton}
-                  onClick={handleExecute}
-                  disabled={executeMutation.isPending || !activeQuestionId}
-                >
-                  {executeMutation.isPending ? (
-                    <span className={styles.runButtonSpinner} />
-                  ) : (
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                  )}
-                  {executeMutation.isPending ? t("runner.actions.running") : t("runner.actions.run")}
-                </button>
-              )}
+
+              <div className={styles.primaryActionCluster}>
+                {homeworkHintsEnabled ? (
+                  <button
+                    type="button"
+                    className={styles.hintButton}
+                    onClick={() =>
+                      activeQuestionId &&
+                      hintMutation.mutate({
+                        questionId: activeQuestionId,
+                        questionPrompt: activeQuestionText,
+                      })
+                    }
+                    disabled={!activeQuestionId || hintMutation.isPending}
+                  >
+                    {hintMutation.isPending ? (
+                      <span className={styles.runButtonSpinner} />
+                    ) : (
+                      <Lightbulb size={15} aria-hidden="true" />
+                    )}
+                    <span>{hintMutation.isPending ? runnerText.openingHint : runnerText.hintActionLabel}</span>
+                    <span className={styles.hintButtonCost}>
+                      {homeworkHintCost} {runnerText.coin}
+                    </span>
+                  </button>
+                ) : null}
+
+                {!isRelationalAlgebra && (
+                  <button
+                    type="button"
+                    className={styles.runButton}
+                    onClick={handleExecute}
+                    disabled={executeMutation.isPending || !activeQuestionId}
+                  >
+                    {executeMutation.isPending ? (
+                      <span className={styles.runButtonSpinner} />
+                    ) : (
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                    )}
+                    {executeMutation.isPending ? t("runner.actions.running") : t("runner.actions.run")}
+                  </button>
+                )}
+              </div>
             </div>
+
+            {homeworkHintsEnabled && (hintErrorMessage || hintSuccessMessage) ? (
+              <div className={styles.hintActionFeedback}>
+                {hintErrorMessage ? (
+                  <p className={styles.hintErrorText} role="alert">
+                    {hintErrorMessage}
+                  </p>
+                ) : null}
+                {hintSuccessMessage ? (
+                  <p className={styles.hintSuccessText} role="status">
+                    {hintSuccessMessage}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
           </div>
 
           {!isRelationalAlgebra && (

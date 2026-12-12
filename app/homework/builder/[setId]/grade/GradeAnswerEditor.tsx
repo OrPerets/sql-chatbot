@@ -1,11 +1,13 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { CircleCheck, CircleAlert, LoaderCircle } from "lucide-react";
 import { useHomeworkLocale } from "@/app/homework/context/HomeworkLocaleProvider";
 import type { Feedback, Question, SqlAnswer } from "@/app/homework/types";
 import { getAnswerText } from "@/app/homework/utils/answers";
 import { hasPointDeduction, isFullCredit } from "@/lib/grading-feedback";
 import { editableReviewNote } from "./grade-detail-edits";
+import { GradeOutputEvidence } from "./GradeOutputEvidence";
 import { GradeAwardBreakdown } from "./GradeAwardBreakdown";
 import ui from "./grade-detail.module.css";
 
@@ -53,7 +55,6 @@ export default function GradeAnswerEditor({ question, title, answer, algebra, sc
   const hasInstructorNote = Boolean(editableNote.trim() || (fullCredit && editableReviewNote(saved, { score }, officialMax).trim()));
   const michaelComment = deduction && !isFullCredit(michael?.score, rubricMax) ? michael?.comment?.trim() : "";
   const executionNote = fullCredit ? undefined : saved?.autoNotes;
-  const preview = answer?.resultPreview;
   const hasModelScore = typeof michael?.score === "number";
   const modelScoreText = hasModelScore
     ? formatNumber(michael.score) + (rubricMax == null ? "" : ` / ${formatNumber(rubricMax)}`) : "";
@@ -81,14 +82,18 @@ export default function GradeAnswerEditor({ question, title, answer, algebra, sc
         </div>
         {text.trim() ? <pre className={ui.code} dir="ltr" tabIndex={0}><code>{algebra ? text : <SqlSource text={text} />}</code></pre> :
           <p className={ui.noAnswer}>{t("builder.grade.noResponse")}</p>}
-        {(preview || executionNote || answer?.executionCount || answer?.lastExecutedAt) ? (
+        {michael?.deductions?.length ? <ul>{michael.deductions.map((item, i) =>
+          <li key={i}><strong>{item.criterion}</strong> {item.excerpt && <code dir="ltr">{item.excerpt}</code>} {item.reason}</li>
+        )}</ul> : null}
+        {michael?.fixtureEvidence && <details className={ui.disclosure}>
+          <summary>{he ? "בדיקת הפלט על נתוני הדוגמה" : "Preview fixture comparison"}</summary>
+          <p dir="auto">{michael.fixtureEvidence}</p>
+        </details>}
+        <GradeOutputEvidence question={question} answer={answer}/>
+        {(executionNote || answer?.executionCount || answer?.lastExecutedAt) ? (
           <details className={ui.disclosure}>
-            <summary>{he ? "פרטי ההרצה" : "Execution details"}{preview && <small>{he ? `${preview.rows.length} שורות בתצוגה` : `${preview.rows.length} preview rows`}</small>}</summary>
+            <summary>{he ? "פרטי ההרצה" : "Execution details"}</summary>
             <div className={ui.disclosureBody}>
-              {!!preview?.rows.length && <div className={ui.tableWrap} tabIndex={0}>
-                <table dir="ltr" aria-label={t("builder.grade.resultPreview")}><thead><tr>{preview.columns.map((column, i) => <th scope="col" key={i}>{column}</th>)}</tr></thead>
-                  <tbody>{preview.rows.slice(0, 3).map((row, i) => <tr key={i}>{preview.columns.map((column, j) => <td key={j}>{String(row[column] ?? "")}</td>)}</tr>)}</tbody></table>
-              </div>}
               {executionNote && <p dir="auto">{executionNote}</p>}
               <div className={ui.meta}>
                 {answer?.executionCount != null && <span>{t("builder.grade.attempts")} · {answer.executionCount}</span>}
@@ -121,7 +126,11 @@ export default function GradeAnswerEditor({ question, title, answer, algebra, sc
           </details> : noteField}
         </div>
         <div className={ui.editorActions}>{!fullCredit && bank}<div className={ui.saveActions}>
-          <span role="status" className={ui.state} data-warning={changed || saveStatus === "error"}>{
+          <span role="status" className={ui.state} data-warning={changed || saveStatus === "error"}>
+            {saveStatus === "saving" && <LoaderCircle size={15} className={ui.savingIcon} aria-hidden="true" />}
+            {saveStatus === "saved" && !changed && <CircleCheck size={15} className={ui.savedIcon} aria-hidden="true" />}
+            {saveStatus === "error" && <CircleAlert size={15} aria-hidden="true" />}
+            {
             saveStatus === "error" ? (he ? "השמירה נכשלה" : "Save failed") :
             saveStatus === "saving" ? t("builder.grade.submission.saving") :
             changed ? (he ? "שינויים שטרם נשמרו" : "Unsaved changes") :

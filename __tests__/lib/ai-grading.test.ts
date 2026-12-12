@@ -3,6 +3,7 @@
  */
 
 import { evaluateAnswer, evaluateSubmission, type AIGradingInput } from "@/lib/ai-grading";
+import { getModelForRole } from "@/lib/openai/model-registry";
 import { buildGradingInput, makeGradedAnswers } from "@/lib/grading-inputs";
 import type { Question, Submission } from "@/app/homework/types";
 
@@ -56,6 +57,7 @@ it("preserves the configured arbitrary criterion IDs and explains the rendered q
   expect(request.messages[1].content).toContain(input.questionInstructions);
   expect(request.messages[1].content).toContain("0 row(s) in this preview");
   expect(request.temperature).toBe(0);
+  expect(request.model).toBe("gpt-4.1-2025-04-14");
   expect(request.response_format.json_schema.schema.required).not.toContain("score");
   expect(request.response_format.json_schema.strict).toBe(true);
 });
@@ -115,6 +117,7 @@ it("does not replace a different weighting with an 80/20 rubric", async () => {
   expect(generic.rubricBreakdown).toBeUndefined();
   expect(generic.comment).toBe("");
   const request = mockCreate.mock.calls[0][0];
+  expect(request.model).toBe(getModelForRole("aiGrading"));
   expect(request.messages[1].content).toContain('"weight":60');
   expect(request.response_format.json_schema.schema.required).not.toContain("correctnessPoints");
 });
@@ -136,10 +139,12 @@ it("accepts an empty full-credit comment for a calibrated question", async () =>
   await expect(evaluateAnswer(input)).resolves.toMatchObject({ score: 10, comment: "" });
 });
 
-it("uses the actual maximum to suppress generated comments on full-credit algebra answers", async () => {
+it.each([{ answerType: "relational_algebra" }, { homeworkType: "relational_algebra" }] as const)(
+  "uses the algebra prompt and actual maximum for %j", async routing => {
   mockCreate.mockResolvedValueOnce(respond({ ...fullCredit, score: 4 }));
-  await expect(evaluateAnswer({ ...input, maxPoints: 4, gradingProfile: undefined, answerType: "relational_algebra" }))
+  await expect(evaluateAnswer({ ...input, maxPoints: 4, gradingProfile: undefined, ...routing }))
     .resolves.toMatchObject({ score: 4, comment: "" });
+  expect(mockCreate.mock.calls[0][0].messages[1].content).toContain("Question in relational algebra");
 });
 
 const novemberSet = "6af5ba685ee3b6532e362b4e";

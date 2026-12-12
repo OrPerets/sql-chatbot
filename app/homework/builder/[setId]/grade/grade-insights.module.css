@@ -1,9 +1,8 @@
 .insights,
 .dialog {
-  --ink: #172d30;
-  --muted: #536b6d;
-  --line: #d5e3e1;
-  --teal: #09645f;
+  --ink: var(--hw-gray-800);
+  --muted: var(--hw-gray-600);
+  --line: var(--hw-gray-200);
   color: var(--ink);
   font-family: inherit;
 }
@@ -52,7 +51,7 @@
 .scope select,
 .instructions textarea {
   appearance: auto;
-  border: 1px solid #9cb9b5;
+  border: 1px solid var(--hw-gray-500);
   border-radius: 0.55rem;
   background: white;
   color: var(--ink);
@@ -96,7 +95,7 @@
   color: var(--muted);
 }
 .metricStrip strong {
-  color: var(--teal);
+  color: var(--michael-blue);
   font-size: clamp(1.4rem, 2.4vw, 1.85rem);
   font-variant-numeric: tabular-nums;
   justify-self: start;
@@ -145,13 +144,13 @@
   height: 0.7rem;
   overflow: hidden;
   border-radius: 0.3rem;
-  background: #e7f1ef;
+  background: var(--hw-primary-100);
 }
 .track i {
   height: 100%;
   min-width: 0;
   display: block;
-  background: #238478;
+  background: var(--michael-action-gradient);
   border-radius: inherit;
 }
 .activityList {
@@ -186,7 +185,7 @@
 .activityDetails summary,
 .evidence summary {
   cursor: pointer;
-  color: var(--teal);
+  color: var(--michael-blue);
   font-size: 0.88rem;
   font-weight: 650;
 }
@@ -209,17 +208,17 @@
 }
 .questionTable thead th {
   color: var(--muted);
-  background: #f2f7f6;
+  background: var(--hw-gray-50);
   font-size: 0.8rem;
 }
 .questionTable tbody td {
   font-variant-numeric: tabular-nums;
 }
 .questionTable tr[data-selected] {
-  background: #eff8f6;
+  background: var(--hw-primary-50);
 }
 .textButton {
-  color: var(--teal);
+  color: var(--michael-blue);
   font: inherit;
   font-weight: 650;
   background: transparent;
@@ -237,17 +236,17 @@
   max-width: none;
   max-height: min(88dvh, 54rem);
   margin: auto;
-  border: 1px solid #c6d9d5;
+  border: 1px solid var(--hw-gray-300);
   border-radius: 1rem;
   background: white;
-  box-shadow: 0 1.5rem 6rem #102c3442;
+  box-shadow: 0 1.5rem 6rem rgb(19 44 104 / .26);
 }
 .dialog[open] {
   display: flex;
   flex-direction: column;
 }
 .dialog::backdrop {
-  background: rgb(13 39 44 / 0.51);
+  background: rgb(15 23 42 / 0.51);
 }
 .dialogHead,
 .dialogFoot {
@@ -304,20 +303,20 @@
 }
 .primary {
   color: white;
-  background: var(--teal);
-  border: 1px solid var(--teal);
+  background: var(--michael-action-gradient);
+  border: 1px solid var(--michael-blue);
 }
 .secondary {
   background: white;
-  border: 1px solid #a7bdb9;
+  border: 1px solid var(--hw-gray-300);
   color: var(--ink);
 }
 .primary:hover {
-  background: #064f48;
+  background: var(--michael-gradient-hover);
 }
 .secondary:hover,
 .iconButton:hover {
-  background: #eef6f4;
+  background: var(--hw-primary-50);
 }
 .primary:disabled,
 .secondary:disabled {
@@ -328,10 +327,10 @@
   display: flex;
   align-items: baseline;
   gap: 0.7rem;
-  background: #ecf6f3;
+  background: var(--hw-primary-50);
   border-radius: 0.7rem;
   padding: 1rem;
-  color: var(--teal);
+  color: var(--michael-blue);
   font-weight: 650;
 }
 .applyCount strong {
@@ -342,7 +341,7 @@
 .problem {
   padding: 0.65rem 0.8rem;
   border-radius: 0.5rem;
-  background: #eff7f4;
+  background: var(--hw-primary-50);
 }
 .dialogBody .problem {
   color: #922c2c;
@@ -368,8 +367,8 @@
   margin-top: 0.15rem;
 }
 .scorePill {
-  color: var(--teal);
-  background: #e7f5ef;
+  color: var(--michael-blue);
+  background: var(--hw-primary-100);
   padding: 0.3rem 0.65rem;
   border-radius: 0.45rem;
   font-variant-numeric: tabular-nums;
@@ -411,16 +410,16 @@
 .evidence pre {
   margin: 0;
   padding: 0.8rem;
-  background: #f1f6f5;
+  background: var(--hw-gray-100);
   border-radius: 0.45rem;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   text-align: left;
-  color: #203a3d;
+  color: var(--hw-gray-800);
 }
 .dialog :focus-visible,
 .insights :focus-visible {
-  outline: 3px solid #0c746b;
+  outline: 3px solid var(--michael-blue);
   outline-offset: 3px;
 }
 @media (max-width: 660px) {

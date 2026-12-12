@@ -1,7 +1,10 @@
 "use client";
+import { assignmentRosterHref } from "../../components/roster-navigation";
+import { useSearchParams } from "next/navigation";
 
 import { useMemo } from "react";
-import { Edit3, BookOpen } from "lucide-react";
+import Link from "next/link";
+import { ChevronLeft, Edit3 } from "lucide-react";
 import { HomeworkWizard } from "../../components/HomeworkWizard";
 import { useHomeworkDraft } from "@/app/homework/hooks/useHomeworkDraft";
 import { useHomeworkLocale } from "@/app/homework/context/HomeworkLocaleProvider";
@@ -12,6 +15,7 @@ interface EditHomeworkClientProps {
 }
 
 export function EditHomeworkClient({ setId }: EditHomeworkClientProps) {
+  const back = assignmentRosterHref(setId, useSearchParams().get("returnTo"));
   const { draft, isLoading, error } = useHomeworkDraft(setId);
   const { t, direction } = useHomeworkLocale();
   const heading = useMemo(() => (draft ? draft.metadata.title : ""), [draft]);
@@ -19,9 +23,9 @@ export function EditHomeworkClient({ setId }: EditHomeworkClientProps) {
   if (isLoading) {
     return (
       <div className={styles.container} dir={direction}>
-        <div className={styles.loadingContainer}>
+        <div className={styles.stateCard}>
           <div className={styles.loadingSpinner} />
-          <p className={styles.loadingText}>{t("builder.edit.loading")}</p>
+          <p className={styles.stateText}>{t("builder.edit.loading")}</p>
         </div>
       </div>
     );
@@ -30,9 +34,9 @@ export function EditHomeworkClient({ setId }: EditHomeworkClientProps) {
   if (error) {
     return (
       <div className={styles.container} dir={direction}>
-        <div className={styles.errorContainer}>
-          <h2 className={styles.errorTitle}>{t("builder.edit.error.title")}</h2>
-          <p className={styles.errorMessage}>{t("builder.edit.error.message")}</p>
+        <div className={`${styles.stateCard} ${styles.stateError}`}>
+          <h2 className={styles.stateTitle}>{t("builder.edit.error.title")}</h2>
+          <p className={styles.stateText}>{t("builder.edit.error.message")}</p>
         </div>
       </div>
     );
@@ -41,9 +45,9 @@ export function EditHomeworkClient({ setId }: EditHomeworkClientProps) {
   if (!draft) {
     return (
       <div className={styles.container} dir={direction}>
-        <div className={styles.notFoundContainer}>
-          <h2 className={styles.notFoundTitle}>{t("builder.edit.notFound.title")}</h2>
-          <p className={styles.notFoundMessage}>{t("builder.edit.notFound.message")}</p>
+        <div className={`${styles.stateCard} ${styles.stateWarning}`}>
+          <h2 className={styles.stateTitle}>{t("builder.edit.notFound.title")}</h2>
+          <p className={styles.stateText}>{t("builder.edit.notFound.message")}</p>
         </div>
       </div>
     );
@@ -52,20 +56,22 @@ export function EditHomeworkClient({ setId }: EditHomeworkClientProps) {
   return (
     <div className={styles.container} dir={direction}>
       <header className={styles.header}>
-        <div className={styles.titleSection}>
-          <div className={styles.titleIcon}>
-            <Edit3 size={32} />
+        <Link href={back} className={styles.breadcrumb}>
+          <ChevronLeft size={16} />
+          חזרה להגשות
+        </Link>
+        <div className={styles.headerMeta}>
+          <div className={styles.headerIcon}>
+            <Edit3 size={18} />
           </div>
-          <div>
-            <h2 className={styles.title}>{t("builder.edit.title")} — {heading}</h2>
-            <p className={styles.subtitle}>{t("builder.edit.subtitle")}</p>
+          <div className={styles.headerText}>
+            <h1 className={styles.headerTitle}>{heading}</h1>
+            <p className={styles.headerSubtitle}>{t("builder.edit.subtitle")}</p>
           </div>
         </div>
       </header>
-      
-      <div className={styles.wizardContainer}>
-        <HomeworkWizard initialState={draft} existingSetId={setId} initialStep="questions" />
-      </div>
+
+      <HomeworkWizard initialState={draft} existingSetId={setId} initialStep="questions" />
     </div>
   );
 }

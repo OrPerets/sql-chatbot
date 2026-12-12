@@ -23,7 +23,7 @@ export interface EmailSecurityConfig {
 }
 
 class SecureEmailService {
-  private transporter: nodemailer.Transporter
+  private transporter: ReturnType<typeof nodemailer.createTransport>
   private securityConfig: EmailSecurityConfig
   private emailCounts: Map<string, { hourly: number; daily: number; lastReset: Date }>
 

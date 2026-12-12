@@ -1,3 +1,4 @@
+import { gradingAccessError } from "@/lib/grading-access";
 import { NextRequest, NextResponse } from 'next/server';
 import { getAIAnalysisService } from '@/lib/ai-analysis';
 import { getAnalysisService, saveAnalysisResult } from '@/lib/analysis-service';
@@ -14,6 +15,9 @@ interface RouteParams {
  * Batch analyze multiple submissions for a homework set
  */
 export async function POST(request: NextRequest, { params }: RouteParams) {
+  const denied = await gradingAccessError(request);
+  if (denied) return denied;
+
   try {
     const { setId } = await params;
     
@@ -156,6 +160,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
  * Get analysis statistics for a homework set
  */
 export async function GET(request: NextRequest, { params }: RouteParams) {
+  const denied = await gradingAccessError(request);
+  if (denied) return denied;
+
   try {
     const { setId } = await params;
     

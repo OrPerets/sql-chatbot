@@ -1,11 +1,18 @@
-/** @jest-environment node */
-import * as XLSX from "xlsx";
+/**
+ * @jest-environment node
+ * @jest-environment-options {"customExportConditions":["node","node-addons"]}
+ */
 import { launch } from "puppeteer-core";
 import { buildHomeworkGradesWorkbook } from "@/lib/excel-export";
-import { generateSubmissionPdfWithFeedback } from "@/lib/submission-pdf";
+import { generateSubmissionPdf, generateSubmissionPdfWithFeedback } from "@/lib/submission-pdf";
 import type { HomeworkSet, Question, Submission } from "@/app/homework/types";
 
 jest.mock("puppeteer-core", () => ({ launch: jest.fn() }));
+jest.mock("puppeteer", () => ({ executablePath: async () => "/test/chrome" }));
+jest.mock("@sparticuz/chromium", () => ({
+  __esModule: true,
+  default: { executablePath: async () => "/test/lambda-chromium", args: ["--headless-shell"] },
+}));
 
 const marks = [10, 7.5, 0, undefined, 11, 8];
 const questions = marks.map((_, i) => ({ id: `q${i}`, prompt: `Question ${i + 1}`, points: 10 } as Question));
@@ -21,9 +28,14 @@ const submission = {
   }])),
 } as Submission;
 
-it("exports comments only for deductions in both Excel comment fields and the student report", () => {
+function exportedRow(questions: Question[], submission: Submission) {
   const workbook = buildHomeworkGradesWorkbook({ homeworkTitle: "Homework", questions, submissions: [submission] });
-  const [, row] = XLSX.utils.sheet_to_json<(number | string)[]>(workbook.Sheets[workbook.SheetNames[0]], { header: 1 });
+  const row = workbook.worksheets[0].getRow(2);
+  return Array.from({ length: row.cellCount }, (_, index) => row.getCell(index + 1).value);
+}
+
+it("exports comments only for deductions in both Excel comment fields and the student report", () => {
+  const row = exportedRow(questions, submission);
   expect(row.slice(3, 15)).toEqual([10, "", 7.5, notes[1], 0, notes[2], "", "", 11, "", 8, ""]);
   expect(row.at(-1)).toContain(`7.5/10) - ${notes[1]}`);
   expect(row.at(-1)).toContain(`0/10) - ${notes[2]}`);
@@ -39,6 +51,27 @@ async function pdfHtml(submission: Submission, questions: Question[]): Promise<s
   await generateSubmissionPdfWithFeedback({ homework: { title: "Homework" } as HomeworkSet, submission, questions });
   return setContent.mock.calls[0][0];
 }
+
+it("uses the packaged Chromium executable and arguments for a serverless submission PDF", async () => {
+  const original = process.env.VERCEL;
+  process.env.VERCEL = "1";
+  const close = jest.fn();
+  jest.mocked(launch).mockResolvedValue({
+    newPage: async () => ({ setContent: jest.fn(), pdf: async () => Buffer.from("PDF") }),
+    close,
+  } as unknown as Awaited<ReturnType<typeof launch>>);
+  try {
+    const pdf = await generateSubmissionPdf({ homework: { title: "Homework" } as HomeworkSet, submission, questions });
+    expect(pdf).toEqual(Buffer.from("PDF"));
+    expect(launch).toHaveBeenLastCalledWith({
+      executablePath: "/test/lambda-chromium", args: ["--headless-shell"], headless: true,
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+  } finally {
+    if (original === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = original;
+  }
+});
 
 it("keeps all awarded scores in the graded PDF and includes only comments for deducted points", async () => {
   const html = await pdfHtml(submission, questions);
@@ -58,8 +91,7 @@ it("exports the weighting and instructor override once per answer with the exact
     q0: { sql: "SELECT 1", feedback: { questionId: "q0", score: 5.6, rubricBreakdown: [], scoreAdjustment, instructorNotes: "Missing a condition" } },
     q1: { sql: "SELECT 2", feedback: { questionId: "q1", score: 2.3, rubricBreakdown: [] } },
   }};
-  const workbook = buildHomeworkGradesWorkbook({ homeworkTitle: "Homework", questions: qs, submissions: [record] });
-  const [, row] = XLSX.utils.sheet_to_json<(number | string)[]>(workbook.Sheets[workbook.SheetNames[0]], { header: 1 });
+  const row = exportedRow(qs, record);
   expect(row.at(-2)).toBe(7.9);
   const html = await pdfHtml(record, qs);
   expect(html).toContain("7.9/20");

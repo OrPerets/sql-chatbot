@@ -1,3 +1,4 @@
+import { gradingAccessError } from "@/lib/grading-access";
 import { NextResponse } from 'next/server';
 import { getRenderedQuestionsForStudents, HomeworkSetNotFoundError } from '@/lib/student-questions';
 
@@ -6,6 +7,9 @@ interface RouteParams {
 }
 
 export async function POST(request: Request, { params }: RouteParams) {
+  const denied = await gradingAccessError(request);
+  if (denied) return denied;
+
   try {
     const { setId } = await params;
     const body = await request.json().catch(() => ({}));
@@ -17,7 +21,12 @@ export async function POST(request: Request, { params }: RouteParams) {
       return NextResponse.json({ error: 'studentIds must contain at least one student ID' }, { status: 400 });
     }
 
-    const questionsByStudent = await getRenderedQuestionsForStudents(setId, studentIds);
+    const answerKeys = body.answerKeysByStudent;
+    if (answerKeys !== undefined && (!answerKeys || typeof answerKeys !== "object" || Array.isArray(answerKeys) ||
+      !Object.values(answerKeys).every(ids => Array.isArray(ids) && ids.every(id => typeof id === "string")))) {
+      return NextResponse.json({ error: "Invalid submitted question IDs." }, { status: 400 });
+    }
+    const questionsByStudent = await getRenderedQuestionsForStudents(setId, studentIds, answerKeys);
     return NextResponse.json(questionsByStudent);
   } catch (error) {
     if (error instanceof HomeworkSetNotFoundError) {

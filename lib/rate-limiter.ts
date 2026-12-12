@@ -104,40 +104,27 @@ export class IPRateLimiter {
       const now = new Date()
       const windowStart = new Date(now.getTime() - this.config.windowMs)
       
-      const currentCount = await db.collection('ip_rate_limits').countDocuments({
-        identifier,
-        timestamp: { $gte: windowStart }
-      })
-
-      const remaining = Math.max(0, this.config.maxRequests - currentCount)
-      const allowed = currentCount < this.config.maxRequests
-
-      if (allowed) {
-        await db.collection('ip_rate_limits').insertOne({
-          identifier,
-          ip,
-          endpoint,
-          timestamp: now,
-          expiresAt: new Date(now.getTime() + this.config.windowMs)
-        })
-      }
-
-      const oldestRequest = await db.collection('ip_rate_limits').findOne(
-        { identifier, timestamp: { $gte: windowStart } },
-        { sort: { timestamp: 1 } }
-      )
-
-      const resetTime = oldestRequest 
-        ? new Date(oldestRequest.timestamp.getTime() + this.config.windowMs)
-        : new Date(now.getTime() + this.config.windowMs)
-
-      const retryAfter = allowed ? undefined : Math.ceil((resetTime.getTime() - now.getTime()) / 1000)
-
-      return {
-        allowed,
-        remaining,
-        resetTime,
-        retryAfter
+      const limits = db.collection<{ _id: string; timestamps: Date[]; expiresAt: Date }>('ip_rate_limits')
+      const expiry = new Date(now.getTime() + this.config.windowMs)
+      try {
+        const updated = await limits.findOneAndUpdate(
+          { _id: identifier, $or: [
+            { [`timestamps.${this.config.maxRequests - 1}`]: { $exists: false } },
+            { 'timestamps.0': { $lte: windowStart } },
+          ] },
+          { $push: { timestamps: { $each: [now], $slice: -this.config.maxRequests } },
+            $set: { expiresAt: expiry } },
+          { upsert: true, returnDocument: 'after' },
+        )
+        const current = updated?.timestamps.filter(date => date > windowStart) ?? [now]
+        return { allowed: true, remaining: Math.max(0, this.config.maxRequests - current.length),
+          resetTime: new Date(current[0].getTime() + this.config.windowMs) }
+      } catch (error) {
+        // The existing bucket failed the time-window filter, so the upsert hits its unique _id.
+        if ((error as { code?: number }).code !== 11000) throw error
+        const current = await limits.findOne({ _id: identifier })
+        const resetTime = new Date((current?.timestamps[0]?.getTime() ?? now.getTime()) + this.config.windowMs)
+        return { allowed: false, remaining: 0, resetTime, retryAfter: Math.max(1, Math.ceil((resetTime.getTime() - now.getTime()) / 1000)) }
       }
     })
   }

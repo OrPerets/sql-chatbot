@@ -1,11 +1,22 @@
 import { NextResponse } from 'next/server'
-import { getAllUsers, updatePassword, createUser } from '@/lib/users'
+import { getAllUsers, createUser } from '@/lib/users'
+import { AdminAuthError, requireAdmin } from '@/lib/admin-auth'
+import { parseAcademicPeriodFromSearchParams } from '@/lib/academic-period'
 
-export async function GET() {
+import { toPublicUser, isAccountEmail } from '@/lib/password-credentials'
+import { sendAccountSetupLink } from '@/lib/account-setup-email'
+
+export async function GET(request: Request) {
   try {
-    const users = await getAllUsers()
-    return NextResponse.json(users)
+    await requireAdmin(request)
+    const { searchParams } = new URL(request.url)
+    const academicPeriod = parseAcademicPeriodFromSearchParams(searchParams)
+    const users = await getAllUsers({ academicPeriod })
+    return NextResponse.json(users.map(toPublicUser))
   } catch (error) {
+    if (error instanceof AdminAuthError) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
     console.error('Error fetching users:', error)
     return NextResponse.json({ error: 'Failed to fetch users' }, { status: 500 })
   }
@@ -14,40 +25,35 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const body = await request.json()
-    
-    // Check if this is a create user request (has firstName and lastName)
-    if (body.firstName && body.lastName && body.email) {
-      // Create new user
+    await requireAdmin(request)
+    if (body.firstName && body.lastName && isAccountEmail(body.email)) {
       const result = await createUser({
         email: body.email,
         firstName: body.firstName,
         lastName: body.lastName,
-        semester: typeof body.semester === 'string' ? body.semester : undefined,
-        password: body.password || 'shenkar',
-        isFirst: body.isFirst !== undefined ? body.isFirst : true
+        year: body.year,
+        semester: body.semester,
       })
-      
-      if (!result.success) {
-        return NextResponse.json({ error: result.error || 'Failed to create user' }, { status: 400 })
+      if (!result.success) return NextResponse.json({ error: result.error }, { status: 400 })
+      try {
+        const sent = await sendAccountSetupLink(body.email)
+        return NextResponse.json({ success: true, insertedId: result.insertedId, setupEmailSent: sent })
+      } catch {
+        return NextResponse.json({ success: true, insertedId: result.insertedId, setupEmailSent: false })
       }
-      
-      return NextResponse.json({ 
-        success: true, 
-        message: 'User created successfully',
-        insertedId: result.insertedId 
-      })
     }
-    
-    // Otherwise, treat as password update request
-    const emails = body.emails || body.email
-    const password = body.password
-    if (!emails || !password) {
-      return NextResponse.json({ error: 'emails/email and password are required' }, { status: 400 })
+    if (body.action !== 'send_setup_link' || !Array.isArray(body.emails) || !body.emails.every(isAccountEmail)) {
+      return NextResponse.json({ error: 'Invalid account action' }, { status: 400 })
     }
-    const result = await updatePassword(emails, password)
-    return NextResponse.json(result)
+    let sent = 0
+    const emails = new Set<string>(body.emails.map((email: string) => email.trim().toLowerCase()))
+    for (const email of emails) {
+      if (await sendAccountSetupLink(email).catch(() => false)) sent++
+    }
+    return NextResponse.json({ success: sent === emails.size, sent, requested: emails.size,
+      ...(sent < emails.size ? { error: `נשלחו ${sent} מתוך ${emails.size} קישורים.` } : {}) }, { status: sent === emails.size ? 200 : 409 })
   } catch (error) {
-    console.error('Error in POST /api/users:', error)
-    return NextResponse.json({ error: 'Failed to process request' }, { status: 500 })
+    if (error instanceof AdminAuthError) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    return NextResponse.json({ error: 'Failed to process account request' }, { status: 500 })
   }
 }

@@ -1,32 +1,35 @@
-import type { Feedback, HomeworkType, Question, SqlAnswer, Submission } from "../app/homework/types";
-import { getAnswerText, hasAnswerText } from "../app/homework/utils/answers";
+import type { Feedback, HomeworkType, SqlAnswer, Submission } from "../app/homework/types";
+import { getAnswerText, hasAnswerText, hasStaleSavedOutput } from "../app/homework/utils/answers";
+import type { AssignedQuestion } from "./student-questions";
 import type { AIGradingInput, AIGradingResult } from "./ai-grading";
 import { isMichaelNote, michaelGradingComment } from "./grading-feedback";
 import { enrichHomeworkOneGradingInput } from "./homework-one-grading";
 
 export function buildGradingInput(
   setId: string,
-  question: Question,
+  question: AssignedQuestion,
   answer: SqlAnswer,
   answerType: HomeworkType = "sql",
   additionalInstructions?: string,
 ): AIGradingInput {
   const input = enrichHomeworkOneGradingInput(setId, {
-    questionId: question.id,
+    questionId: question.sourceQuestionId ?? question.id,
     questionPrompt: question.prompt,
     questionInstructions: question.instructions,
     referenceSql: question.starterSql,
     answerType,
+    homeworkType: answerType,
+    studentExpression: answer.expression,
     expectedSchema: question.expectedResultSchema ?? [],
     maxPoints: question.points ?? 10,
     rubricCriteria: question.gradingRubric ?? [],
     studentSql: getAnswerText(answer),
-    studentResults: answer.resultPreview,
+    studentResults: hasStaleSavedOutput(answer) ? undefined : answer.resultPreview,
   }, question);
   if (additionalInstructions?.trim()) {
     input.questionInstructions += "\n\nהנחיות המרצה להערכה\n" + additionalInstructions.trim();
   }
-  return input;
+  return { ...input, questionId: question.id };
 }
 
 export function makeMichaelFeedback(
@@ -49,7 +52,7 @@ export function makeMichaelFeedback(
     instructorNotesSource: keepInstructor ? "instructor" : "michael",
     rubricBreakdown: result.rubricBreakdown ?? [],
     ...(result.scoreAdjustment && { scoreAdjustment: result.scoreAdjustment }),
-    michaelEvaluation: { score: originalScore, comment, confidence: result.confidence, ...result.breakdown },
+    michaelEvaluation: { score: originalScore, comment, confidence: result.confidence, ...(result.deductions && { deductions: result.deductions }), ...(result.fixtureEvidence && { fixtureEvidence: result.fixtureEvidence }), ...result.breakdown },
   };
 }
 

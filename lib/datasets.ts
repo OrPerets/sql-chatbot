@@ -78,12 +78,7 @@ export class DatasetService {
   async getDatasetById(id: string): Promise<Dataset | null> {
     const dataset = await this.db
       .collection<DatasetModel>(COLLECTIONS.DATASETS)
-      .findOne({ 
-        $or: [
-          { _id: new ObjectId(id) },
-          { id: id }
-        ]
-      });
+      .findOne(ObjectId.isValid(id) ? { $or: [{ _id: new ObjectId(id) }, { id }] } : { id });
 
     if (!dataset) return null;
 

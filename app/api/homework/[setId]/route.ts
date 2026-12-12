@@ -1,3 +1,7 @@
+import { AdminAuthError, requireInstructorOrAdmin } from "@/lib/admin-auth";
+import { validateSavedHomework } from "@/app/homework/builder/components/wizard/validation";
+import { getQuestionsByHomeworkSet } from "@/lib/questions";
+import { globalKeyedMutex } from "@/lib/mutex";
 import { NextResponse } from "next/server";
 import {
   getHomeworkSetById,
@@ -6,8 +10,13 @@ import {
   publishHomeworkSet,
 } from "@/lib/homework";
 import { getHomeworkAvailabilityInfo } from "@/lib/deadline-utils";
+import {
+  getHomeworkAccessOverride,
+  toStrictPersonalAccessWindow,
+} from "@/lib/homework-access-overrides";
 import { getUsersService } from "@/lib/users";
 import type { HomeworkSet } from "@/app/homework/types";
+import type { HomeworkPersonalAccessWindow } from "@/lib/deadline-utils";
 
 interface RouteParams {
   params: Promise<{ setId: string }>;
@@ -17,8 +26,12 @@ function isElevatedRole(role: string | null): boolean {
   return role === "builder" || role === "admin" || role === "instructor";
 }
 
-function buildStudentAccessContext(homeworkSet: HomeworkSet, userEmail: string | null) {
-  const availability = getHomeworkAvailabilityInfo(homeworkSet, userEmail);
+function buildStudentAccessContext(
+  homeworkSet: HomeworkSet,
+  userEmail: string | null,
+  overrideWindow?: HomeworkPersonalAccessWindow | null,
+) {
+  const availability = getHomeworkAvailabilityInfo(homeworkSet, userEmail, undefined, overrideWindow);
 
   return {
     published: homeworkSet.published,
@@ -72,8 +85,11 @@ export async function GET(request: Request, { params }: RouteParams) {
     }
 
     const elevated = isElevatedRole(role);
-    const availability = getHomeworkAvailabilityInfo(homeworkSet, userEmail);
-    const studentAccess = buildStudentAccessContext(homeworkSet, userEmail);
+    if (elevated) await requireInstructorOrAdmin(request);
+    const accessOverride = await getHomeworkAccessOverride(setId, userEmail);
+    const overrideWindow = toStrictPersonalAccessWindow(accessOverride);
+    const availability = getHomeworkAvailabilityInfo(homeworkSet, userEmail, undefined, overrideWindow);
+    const studentAccess = buildStudentAccessContext(homeworkSet, userEmail, overrideWindow);
 
     if (!elevated) {
       if (!homeworkSet.published || homeworkSet.visibility === "archived" || homeworkSet.entryMode === "hidden") {
@@ -127,6 +143,7 @@ export async function GET(request: Request, { params }: RouteParams) {
       studentAccess,
     });
   } catch (error) {
+    if (error instanceof AdminAuthError) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     console.error('Error fetching homework set:', error);
     return NextResponse.json(
       { error: 'Failed to fetch homework set' },
@@ -137,9 +154,21 @@ export async function GET(request: Request, { params }: RouteParams) {
 
 export async function PUT(request: Request, { params }: RouteParams) {
   try {
+    await requireInstructorOrAdmin(request);
     const { setId } = await params;
     const body = await request.json();
-    const homeworkSet = await updateHomeworkSet(setId, body);
+    if ("published" in body || ("visibility" in body && body.visibility !== "archived")) {
+      return NextResponse.json({ error: "שינוי מצב פרסום נעשה במסך הפרסום." }, { status: 400 });
+    }
+    if (body.availableFrom || body.availableUntil || body.dueAt) {
+      const current = await getHomeworkSetById(setId);
+      if (!current) return NextResponse.json({ error: "Homework set not found" }, { status: 404 });
+      const start = Date.parse(body.availableFrom ?? current.availableFrom ?? current.createdAt);
+      const end = Date.parse(body.availableUntil ?? body.dueAt ?? current.availableUntil ?? current.dueAt);
+      if (!(start < end)) return NextResponse.json({ error: "מועד הסגירה חייב להיות אחרי מועד הפתיחה." }, { status: 400 });
+    }
+    const updates = body.visibility === "archived" ? { ...body, published: false } : body;
+    const homeworkSet = await updateHomeworkSet(setId, updates);
     
     if (!homeworkSet) {
       return NextResponse.json({ message: "Homework set not found" }, { status: 404 });
@@ -147,6 +176,7 @@ export async function PUT(request: Request, { params }: RouteParams) {
     
     return NextResponse.json(homeworkSet);
   } catch (error) {
+    if (error instanceof AdminAuthError) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     console.error('Error updating homework set:', error);
     return NextResponse.json(
       { error: 'Failed to update homework set' },
@@ -155,8 +185,9 @@ export async function PUT(request: Request, { params }: RouteParams) {
   }
 }
 
-export async function DELETE(_request: Request, { params }: RouteParams) {
+export async function DELETE(request: Request, { params }: RouteParams) {
   try {
+    await requireInstructorOrAdmin(request);
     const { setId } = await params;
     const success = await deleteHomeworkSet(setId);
     if (!success) {
@@ -164,6 +195,7 @@ export async function DELETE(_request: Request, { params }: RouteParams) {
     }
     return NextResponse.json({ message: "Homework set deleted successfully" });
   } catch (error) {
+    if (error instanceof AdminAuthError) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     console.error('Error deleting homework set:', error);
     return NextResponse.json(
       { error: 'Failed to delete homework set' },
@@ -175,6 +207,7 @@ export async function DELETE(_request: Request, { params }: RouteParams) {
 // Publish/unpublish endpoint
 export async function PATCH(request: Request, { params }: RouteParams) {
   try {
+    await requireInstructorOrAdmin(request);
     const { setId } = await params;
     const body = await request.json();
     const { published } = body;
@@ -186,14 +219,24 @@ export async function PATCH(request: Request, { params }: RouteParams) {
       );
     }
     
-    const homeworkSet = await publishHomeworkSet(setId, published);
+    return await globalKeyedMutex.runExclusive(setId, async () => {
+      if (published) {
+        const current = await getHomeworkSetById(setId);
+        if (!current) return NextResponse.json({ error: "Homework set not found" }, { status: 404 });
+        const questions = await getQuestionsByHomeworkSet(setId);
+        const review = validateSavedHomework(current, questions);
+        if (current.entryMode === "hidden") review.blockers.push("המטלה מוסתרת. יש לבחור חשיפה לסטודנטים.");
+        if (review.blockers.length) return NextResponse.json({ error: review.blockers[0], blockers: review.blockers }, { status: 422 });
+      }
+      const homeworkSet = await publishHomeworkSet(setId, published);
     
-    if (!homeworkSet) {
-      return NextResponse.json({ message: "Homework set not found" }, { status: 404 });
-    }
-    
-    return NextResponse.json(homeworkSet);
+      if (!homeworkSet) {
+        return NextResponse.json({ message: "Homework set not found" }, { status: 404 });
+      }
+      return NextResponse.json(homeworkSet);
+    });
   } catch (error) {
+    if (error instanceof AdminAuthError) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     console.error('Error publishing homework set:', error);
     return NextResponse.json(
       { error: 'Failed to publish homework set' },
